@@ -1,13 +1,14 @@
 # One-command local dev. Run `make help` to see targets.
-.PHONY: help setup dev infra infra-down migrate images api worker test make-admin
+.PHONY: help setup dev infra infra-down migrate images api worker web test test-web make-admin
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
 
-setup: ## First-time setup: create .env and install backend deps
+setup: ## First-time setup: create .env and install dependencies
 	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example")
 	@grep -q '^JWT_SECRET=.' .env || (echo "JWT_SECRET=$$(openssl rand -hex 32)" >> .env && echo "Added a random JWT_SECRET to .env")
 	cd backend && uv sync
+	cd frontend && npm install --no-audit --no-fund
 
 infra: ## Start Postgres + Redis in Docker and wait until healthy
 	docker compose up -d --wait
@@ -29,11 +30,17 @@ api: ## Run the FastAPI server with hot reload on :8000
 worker: ## Run one judging worker (start more in other terminals to judge in parallel)
 	cd backend && uv run python -m app.worker
 
+web: ## Run the website on :3000
+	cd frontend && npm run dev
+
 dev: setup infra migrate images ## Start everything
-	@$(MAKE) -j2 api worker
+	@$(MAKE) -j3 api worker web
 
 test: infra images ## Run backend tests (uses a separate judge_test database)
 	cd backend && uv run pytest -q
+
+test-web: ## Check the frontend: types, lint and unit tests
+	cd frontend && npm run typecheck && npm run lint && npm test
 
 make-admin: ## Promote an existing user: make make-admin EMAIL=you@example.com
 	cd backend && uv run python -m app.cli make-admin "$(EMAIL)"

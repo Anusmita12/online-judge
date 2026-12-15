@@ -1,7 +1,16 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -44,6 +53,19 @@ class Submission(Base):
         CheckConstraint(one_of("verdict", Verdict), name="verdict_valid"),
         # A verdict exists exactly when judging is done.
         CheckConstraint("(status = 'done') = (verdict IS NOT NULL)", name="verdict_when_done"),
+        # A contest submission must be for one of its problems, by someone who joined. These
+        # don't apply when contest_id is empty.
+        ForeignKeyConstraint(
+            ["contest_id", "problem_id"],
+            ["contest_problems.contest_id", "contest_problems.problem_id"],
+            name="fk_submissions_contest_problem",
+        ),
+        ForeignKeyConstraint(
+            ["contest_id", "user_id"],
+            ["contest_participants.contest_id", "contest_participants.user_id"],
+            name="fk_submissions_contest_participant",
+        ),
+        Index("ix_submissions_contest_id", "contest_id"),
         # Serves "my submissions, newest first" straight from the index.
         Index("ix_submissions_user_id_id", "user_id", "id"),
     )
@@ -52,6 +74,7 @@ class Submission(Base):
     # No CASCADE: submissions are history, so Postgres refuses to delete what they refer to.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     problem_id: Mapped[int] = mapped_column(ForeignKey("problems.id"), index=True)
+    contest_id: Mapped[int | None]  # empty for practice
     language: Mapped[str] = mapped_column(String(20))
     code: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default=SubmissionStatus.QUEUED)

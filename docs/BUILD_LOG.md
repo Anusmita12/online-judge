@@ -10,8 +10,8 @@ designed that way, how it works, and how to check it.
 | 3 | Problems: admin CRUD, list and detail | Done |
 | 4 | Test cases (sample and hidden) | Done |
 | 5 | Submission endpoint and queue | Done |
-| 6 | Worker and sandbox judging | Next |
-| 7 | Frontend | |
+| 6 | Worker and sandbox judging | Done |
+| 7 | Frontend | Next |
 | 8 | Contests and leaderboard | |
 | 9 | Admin panel | |
 | 10 | Hardening | |
@@ -458,3 +458,142 @@ better choice.
 - *What if Postgres succeeds and Redis fails?* This is the dual-write problem. Here the row
   is removed and the user told to retry, and a sweep covers crashes. A stricter solution is
   the outbox pattern: write the job in the same database transaction, then copy it to Redis.
+
+---
+
+## Step 6: Worker and sandbox
+
+**Goal:** a worker takes submissions from the queue, runs the code safely against every
+test, and saves one of the verdicts. Python, C++ and Java are supported.
+
+### New concept: a sandbox
+
+Submitted code is untrusted. It may loop forever, use all the memory, or try to read files
+and reach the network. A container is a normal Linux process with a restricted view
+(*namespaces*: its own files, processes and network) and hard limits (*cgroups*: memory,
+processes and CPU). The kernel enforces both, whatever the program does.
+
+### Flow
+
+```
+claim job → mark "running" → start container → compile
+  → for each test, samples first:
+       supervisor runs the program with the test input, measures CPU time and memory
+       worker compares the output, outside the container
+       stop at the first failure
+  → remove container → save verdict → finish job
+```
+
+### The limits
+
+| Threat | Defence |
+|--------|---------|
+| Endless loop | CPU time limit, counted for the whole container |
+| Sleeping forever | Wall time limit: twice the CPU limit plus 1 second |
+| Using all memory | Memory limit, no swap |
+| Fork bomb | At most 64 processes |
+| Network access | No network at all |
+| Writing to disk | Read-only filesystem, except a 64 MB temp dir held in memory |
+| Gaining privileges | Not root, no capabilities, `no-new-privileges`, Docker's default seccomp filter |
+| Endless output | Stopped at 16 MB |
+| Reading the expected answers | They are never sent into the container |
+| Leaking hidden tests through error messages | Error text is shown only for sample tests |
+| Processes left behind for the next test | Everything is killed between tests |
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| One container per submission | Starting one takes far longer than running a test | One per test: cleaner separation, much slower |
+| A small C supervisor inside the container | Measures only the program, and needs nothing installed | Timing from outside, which includes Docker's own overhead |
+| The limit is on CPU time, not wall time | A busy machine doesn't fail a correct program | Wall time only: simple, but unfair under load |
+| Each container is pinned to one CPU core | See "Problems hit" | `--cpus=1` |
+| Stop at the first failed test | Faster, and one failure decides the verdict | Run all tests, for partial scores |
+| Compare line by line, ignoring spaces at line ends | Forgives invisible differences, but not wrong formatting | Exact match, or comparing words only |
+| Ordinary `docker` commands | Same commands as in a terminal, easy to debug | Docker's Python library |
+
+### Files
+
+- `sandbox/runner.c`: the supervisor. `hold` keeps the container alive and cleans up dead
+  processes. `run` starts one program, enforces its limits and reports what it used.
+- `sandbox/Dockerfile`: one image per language.
+- `app/judge/languages.py`: how to compile and run each language.
+- `app/judge/sandbox.py`: starts the container with every restriction, and runs programs in
+  it. Knows nothing about verdicts.
+- `app/judge/verdicts.py`: `outputs_match()` and `decide()`. Pure functions, so every rule
+  is tested without Docker.
+- `app/judge/judge.py`: compile, run the tests, build the outcome.
+- `app/worker.py`: the loop. `judge_submission()` skips unknown and finished submissions,
+  because a job can arrive twice.
+- `migrations/versions/0005_add_judging_details.py`: adds `failed_test` and `message`.
+
+### Problems hit
+
+**A fork bomb froze the judge.** It was found by a test that attacks the sandbox. The
+program was stopped only sometimes; otherwise the worker waited until it gave up. There
+were three causes, each hidden behind the one before:
+
+1. After a timeout, the supervisor killed only the main process, and its 60 children kept
+   fighting over memory. Now it kills everything at once.
+2. The supervisor reopened a kernel file on every check. That needs a little memory, and
+   there was none. Now it opens the files once, at the start.
+3. The real culprit: `--cpus=1` is a time *budget*. The fork bomb overspent it inside the
+   kernel, so Linux paused the whole container, supervisor included. Pinning to one core
+   has no budget to overspend.
+
+After the fix, 60 out of 60 fork bombs were contained in under half a second. As a last
+resort, the worker also kills the container from outside if no report arrives.
+
+**A second writable place.** A test that tries to write in every folder found
+`/dev/mqueue`, which the read-only setting doesn't cover. It is now blocked.
+
+### How safe is it, honestly?
+
+Good enough for running it locally and for people you know. **Not enough for a public site
+open to strangers.**
+
+- Containers share one Linux kernel. A kernel bug could let a program escape. On a Mac it
+  would land in Docker's Linux VM rather than on the Mac, but that VM holds the database.
+- The worker can control Docker, which is equal to root on that VM.
+- The program and the supervisor run as the same user. A program can kill the supervisor,
+  which only fails its own run.
+
+For a public service: a second wall such as gVisor or Firecracker, judging on separate
+machines that hold no data, and regular kernel updates.
+
+### Known limits
+
+- Times vary by a few milliseconds between runs, and more on a busy machine.
+- All languages get the same time limit, though Python is slower. Many judges give slower
+  languages extra time.
+- Java's memory figure includes the JVM itself (about 40 MB). It gets 128 MB extra for this.
+- Each test costs about 0.1 seconds of Docker overhead.
+- If a worker dies while judging, its submission stays `running` until step 10.
+
+### How it was checked
+
+- 151 automated tests in total, 66 of them new: every verdict in every language (18
+  combinations), the verdict rules, and 13 kinds of hostile behaviour.
+- Live, with two workers: 18 of 18 submissions got the right verdict.
+- Ctrl+C while judging: the worker finished that submission, saved it, then stopped.
+
+### Try it
+
+1. Restart `make dev`, so the worker starts too
+2. With a published problem, submit code as in step 5
+3. `GET /submissions/{id}`: within a few seconds the status is `done`, with a verdict
+4. Submit `while True: pass` and watch it get `time_limit_exceeded`
+
+### Interview questions
+
+- *How do you run untrusted code safely?* In layers: isolation (namespaces), limits
+  (cgroups), fewer privileges, no network, and no secrets inside. No single layer is trusted.
+- *Container or virtual machine?* Containers share the host's kernel, so they are light but
+  a weaker wall. A VM has its own kernel. Firecracker gives each job a tiny VM.
+- *How do you tell a memory failure from a crash?* Both end with a killed process. The
+  kernel counts out-of-memory kills per container, so the supervisor compares that count
+  before and after.
+- *CPU time or wall time?* CPU time for the limit, because it's fair on a busy machine. Wall
+  time as well, or a sleeping program would never be stopped.
+- *Tell me about a hard bug.* The fork bomb above: found by an attack test, and explained by
+  reading the kernel stack of the stuck process.

@@ -24,8 +24,9 @@ make dev
 
 This copies `.env.example` → `.env` (first run only), installs Python deps,
 generates a random JWT secret, starts Postgres and Redis in Docker, waits until
-they're healthy, applies database migrations, and runs the API at
-http://localhost:8000 with hot reload. Postgres is on port 5433, so it doesn't clash
+they're healthy, applies database migrations, builds the sandbox images (about 1.4 GB, the
+first time only), and runs the API at http://localhost:8000 with hot reload, plus one
+judging worker. Restart `make dev` after changing worker or judge code. Postgres is on port 5433, so it doesn't clash
 with one you may already run on 5432.
 
 Check it:
@@ -43,6 +44,8 @@ To make yourself an admin, sign up first, then:
 make make-admin EMAIL=you@example.com
 ```
 
+To judge more submissions in parallel, run `make worker` in extra terminals.
+
 Other commands: `make test`, `make migrate`, `make infra-down`, `make help`.
 
 Design decisions and how each part works: [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
@@ -52,5 +55,6 @@ Design decisions and how each part works: [docs/BUILD_LOG.md](docs/BUILD_LOG.md)
 ```
 docker-compose.yml   Postgres + Redis for local dev
 backend/             FastAPI app (app/), migrations (migrations/) and tests (tests/)
+sandbox/             Sandbox images and the C supervisor that runs inside them
 docs/BUILD_LOG.md    What each step added and why
 ```

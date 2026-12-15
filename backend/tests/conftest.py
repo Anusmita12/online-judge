@@ -1,0 +1,63 @@
+"""Shared fixtures. Tests use a real Postgres (a separate judge_test database), because
+the rules we rely on, such as unique indexes on lower(...), live in the database."""
+
+import os
+
+# Must be set before the app is imported: a fixed secret, so tests don't depend on .env.
+os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough-000"
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.main import create_app
+
+TEST_DB = "judge_test"
+
+
+@pytest.fixture(scope="session")
+def engine() -> Iterator[Engine]:
+    """Recreate judge_test and build it with the real migrations, so those are tested too."""
+    dev_url = make_url(get_settings().database_url)
+    admin = create_engine(dev_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)"))
+        conn.execute(text(f"CREATE DATABASE {TEST_DB}"))
+    admin.dispose()
+
+    test_url = dev_url.set(database=TEST_DB)
+    config = Config(Path(__file__).parents[1] / "alembic.ini")
+    config.attributes["url"] = test_url
+    command.upgrade(config, "head")
+
+    test_engine = create_engine(test_url)
+    yield test_engine
+    test_engine.dispose()
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Session]:
+    """Each test runs inside a transaction that is rolled back, so tests can't affect
+    each other. The app's own commits become savepoints inside it."""
+    with engine.connect() as connection:
+        outer = connection.begin()
+        with Session(
+            connection, join_transaction_mode="create_savepoint", expire_on_commit=False
+        ) as session:
+            yield session
+        outer.rollback()
+
+
+@pytest.fixture
+def client(db: Session) -> TestClient:
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db
+    return TestClient(app)

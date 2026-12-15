@@ -1,5 +1,5 @@
 # One-command local dev. Run `make help` to see targets.
-.PHONY: help setup dev infra infra-down migrate images api worker web test test-web make-admin
+.PHONY: help setup dev infra infra-down migrate images api worker web test test-web make-admin seed
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -44,3 +44,6 @@ test-web: ## Check the frontend: types, lint and unit tests
 
 make-admin: ## Promote an existing user: make make-admin EMAIL=you@example.com
 	cd backend && uv run python -m app.cli make-admin "$(EMAIL)"
+
+seed: infra migrate ## Add ten starter problems (skips the ones already there)
+	cd backend && uv run python -m app.cli seed

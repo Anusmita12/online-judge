@@ -91,4 +91,10 @@ def update_problem(problem_id: int, body: ProblemUpdate, db: DbSession) -> Probl
 @router.delete("/{problem_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_problem(problem_id: int, db: DbSession) -> None:
     db.delete(find_problem(db, problem_id))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:  # the submissions foreign key refused it
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This problem has submissions; unpublish it instead"
+        ) from error

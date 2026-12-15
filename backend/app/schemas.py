@@ -14,7 +14,7 @@ from pydantic import (
     field_validator,
 )
 
-from app.models import Difficulty
+from app.models import Difficulty, Language, SubmissionStatus, Verdict
 
 
 class SignupRequest(BaseModel):
@@ -185,3 +185,38 @@ class TestCaseSummary(BaseModel):
     input_length: int
     expected_output_preview: str
     expected_output_length: int
+
+
+# --- Submissions ---
+
+
+class SubmissionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    language: Language
+    # About 64 KB, the same order as Codeforces. \S means it can't be blank.
+    code: str = Field(max_length=65_536, pattern=r"\S")
+
+
+class SubmissionSummary(BaseModel):
+    """A row in the history. No code, which can be long."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    problem: ProblemSummary
+    language: Language
+    status: SubmissionStatus
+    verdict: Verdict | None
+    runtime_ms: int | None
+    memory_kb: int | None
+    created_at: datetime
+
+
+class SubmissionDetail(SubmissionSummary):
+    code: str
+
+
+class SubmissionPage(BaseModel):
+    items: list[SubmissionSummary]
+    total: int

@@ -38,3 +38,15 @@ export function submissionProblemPath(submission: {
   const path = `/problems/${submission.problem.slug}`;
   return submission.contest_id === null ? path : `/contests/${submission.contest_id}${path}`;
 }
+
+/** For <input type="datetime-local">, which shows local time and has no time zone. */
+export function toLocalInput(iso: string): string {
+  const date = new Date(iso);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+/** The other way round: local time from the input to an exact moment. */
+export function fromLocalInput(value: string): string {
+  return new Date(value).toISOString();
+}

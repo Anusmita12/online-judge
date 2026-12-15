@@ -70,6 +70,9 @@
   .panel {
     @apply rounded-lg border border-line bg-panel;
   }
+  .button-quiet {
+    @apply inline-flex items-center justify-center rounded-md border border-line bg-panel px-4 py-2 text-sm font-medium hover:bg-page disabled:opacity-60;
+  }
   .code-block {
     @apply overflow-x-auto rounded-md border border-line bg-page p-3 font-mono text-[13px] leading-relaxed whitespace-pre;
   }

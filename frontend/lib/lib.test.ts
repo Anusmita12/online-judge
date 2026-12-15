@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatCountdown, formatLength, phaseAt, submissionProblemPath } from "./contest.ts";
+import {
+  formatCountdown,
+  formatLength,
+  fromLocalInput,
+  phaseAt,
+  submissionProblemPath,
+  toLocalInput,
+} from "./contest.ts";
 import { errorText } from "./errors.ts";
 import { describe, formatMemory, formatRuntime, pollDelayMs } from "./format.ts";
 import { isSameOrigin, safeNextPath, secondsUntilExpiry } from "./session.ts";
@@ -81,4 +88,22 @@ test("a contest submission links to the problem inside its contest", () => {
   const problem = { slug: "sum" };
   assert.equal(submissionProblemPath({ contest_id: null, problem }), "/problems/sum");
   assert.equal(submissionProblemPath({ contest_id: 4, problem }), "/contests/4/problems/sum");
+});
+
+test("times survive the trip through a date input, in any time zone", () => {
+  const original = process.env.TZ;
+  try {
+    for (const [zone, shown] of [
+      ["Asia/Kolkata", "2030-06-01T17:30"],
+      ["America/New_York", "2030-06-01T08:00"],
+      ["UTC", "2030-06-01T12:00"],
+    ]) {
+      process.env.TZ = zone;
+      assert.equal(toLocalInput("2030-06-01T12:00:00Z"), shown);
+      assert.equal(fromLocalInput(shown), "2030-06-01T12:00:00.000Z");
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
 });

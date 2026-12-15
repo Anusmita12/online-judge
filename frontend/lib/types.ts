@@ -69,3 +69,28 @@ export type Standings = {
   }[];
   is_final: boolean;
 };
+
+export type AdminProblem = ProblemSummary & {
+  id: number;
+  statement: string;
+  time_limit_ms: number;
+  memory_limit_mb: number;
+  is_published: boolean;
+};
+
+export type TestCaseSummary = {
+  id: number;
+  is_sample: boolean;
+  input_preview: string;
+  input_length: number;
+  expected_output_preview: string;
+  expected_output_length: number;
+};
+
+export type TestCase = { id: number; input: string; expected_output: string; is_sample: boolean };
+
+export type AdminContest = ContestSummary & {
+  description: string;
+  is_published: boolean;
+  problems: { id: number; label: string; title: string }[];
+};

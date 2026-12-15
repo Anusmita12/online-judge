@@ -47,6 +47,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 My submissions
               </Link>
             )}
+            {user?.role === "admin" && (
+              <Link href="/admin/problems" className="text-muted hover:text-ink">
+                Admin
+              </Link>
+            )}
             <div className="ml-auto flex items-center gap-4">
               {user ? (
                 <>

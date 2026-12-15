@@ -11,8 +11,8 @@ designed that way, how it works, and how to check it.
 | 4 | Test cases (sample and hidden) | Done |
 | 5 | Submission endpoint and queue | Done |
 | 6 | Worker and sandbox judging | Done |
-| 7 | Frontend | Next |
-| 8 | Contests and leaderboard | |
+| 7 | Frontend | Done |
+| 8 | Contests and leaderboard | Next |
 | 9 | Admin panel | |
 | 10 | Hardening | |
 
@@ -597,3 +597,111 @@ machines that hold no data, and regular kernel updates.
   time as well, or a sleeping program would never be stopped.
 - *Tell me about a hard bug.* The fork bomb above: found by an attack test, and explained by
   reading the kernel stack of the stuck process.
+
+---
+
+## Step 7: Frontend
+
+**Goal:** a website where people sign up, read problems, write code in a proper editor,
+submit, and watch the verdict arrive.
+
+### New concept: server and client components
+
+In Next.js, a page is built on the server by default and arrives as finished HTML. Parts
+marked `"use client"` also run in the browser. Rule used here: **read on the server,
+interact in the browser.** Lists and statements are server components; the editor, forms and
+live verdict are client components.
+
+### How a request travels
+
+```
+Reading a page:  browser → Next.js page → FastAPI (with the token from the cookie) → HTML
+Submitting:      browser → /api/... (Next.js) → same request to FastAPI, token added → JSON
+Live verdict:    browser asks /api/submissions/{id} every 0.7 s until status is "done"
+```
+
+### Pages
+
+| Address | What |
+|---------|------|
+| `/problems` | List with search, difficulty filter and pages |
+| `/problems/[slug]` | Statement and samples, editor, live verdict, your latest submissions |
+| `/submissions` | Your history |
+| `/submissions/[id]` | One submission with its code and error message |
+| `/login`, `/signup` | Accounts |
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| Token in an `httpOnly` cookie | JavaScript can't read it, so a malicious script can't steal it | `localStorage`: simple, but any script on the page can read it |
+| Next.js forwards API calls | Keeps the token on the server, and the browser sees one address, so no CORS setup | The browser calling FastAPI directly |
+| Polling for verdicts | Verdicts take seconds; it survives reconnects and needs no extra server code | WebSockets: worth it when updates are constant |
+| Filters in the address | Back button, bookmarks and sharing just work | Keeping them in page state |
+| Unsent code saved in the browser | A refresh or expired login doesn't lose work | Saving drafts in the database |
+| The editor is served by us | Works offline; no outside code on our pages | The default, which loads it from a CDN |
+| Next.js Cache Components turned off | Nearly every page depends on who is logged in | On, as in the template: more to learn, little to gain here |
+
+### Files
+
+- `app/api/session/route.ts`: login and logout. Swaps a password for a token and sets the
+  cookie.
+- `app/api/[...path]/route.ts`: forwards everything else to FastAPI.
+- `lib/server-api.ts`: `apiGet()` and `getUser()` for server components.
+- `lib/session.ts`: `safeNextPath()` and `isSameOrigin()`, the security checks. Pure
+  functions, so they are easy to test.
+- `lib/use-submission.ts`: the polling. Waits for each answer before asking again, slows
+  down after a while, and keeps trying if the connection drops.
+- `lib/drafts.ts`: starter code and saved drafts.
+- `components/workspace.tsx`: the editor, language menu and submit button.
+- `components/result-panel.tsx`: the live verdict, shared by two pages.
+
+### Security details
+
+- **CSRF.** Browsers send cookies automatically, so another site could try to submit as the
+  user. Every request that changes something must come from our own address (checked with
+  the `Origin` header), and the cookie is `SameSite=Lax`.
+- **XSS.** Statements are Markdown. Raw HTML in them is shown as text and never run. Tested
+  with a planted `<script>`.
+- **Open redirect.** `/login?next=...` only follows paths on this site.
+- None of this replaces the API's own checks. FastAPI still decides who may do what.
+
+### Problems hit
+
+- **A correct solution was judged "Wrong answer".** The page kept a copy of the code in React
+  state, which updates a moment after typing. Pasting and pressing ⌘Enter at once sent the
+  old version. Now the code is read from the editor when submitting. Lesson: keep one
+  source of truth.
+- **"Try again" did nothing.** On the error page, `reset` redraws without loading the data
+  again; `retry` is the one that reloads. Found by starting the API while the error page was
+  open.
+
+### Known limits
+
+- The login lasts 60 minutes, then you log in again. Drafts survive this.
+- `npm audit` reports DOMPurify, a library inside the editor. The flaw is in a template mode
+  that isn't used here, and the suggested fix is an older editor. Check again on updates.
+- The unit tests cover the helper functions. Pages were checked by hand in a browser.
+
+### How it was checked
+
+- 6 frontend unit tests, type checks, lint and a production build.
+- In a real browser: signup, login, submitting, verdicts with error text, switching
+  languages, drafts after a refresh, dark and light mode, and phone size.
+- Requests from another site (403), an invalid login, odd addresses, and the API being down.
+
+### Try it
+
+1. `make dev`, then open http://localhost:3000
+2. Sign up, open a published problem, write a solution and press ⌘Enter
+
+### Interview questions
+
+- *Why not keep the token in localStorage?* Any script on the page can read it, so one XSS
+  bug gives away the account. An `httpOnly` cookie can't be read by scripts.
+- *Then why worry about CSRF?* Because cookies are sent automatically. `SameSite` and the
+  `Origin` check cover that.
+- *Polling or WebSockets?* Polling for a result that arrives once within seconds. WebSockets
+  or server-sent events when many updates keep coming.
+- *What is the difference between server and client components?* Server components run only
+  on the server and send HTML. Client components also run in the browser, for interaction.

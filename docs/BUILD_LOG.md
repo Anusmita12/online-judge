@@ -8,8 +8,8 @@ designed that way, how it works, and how to check it.
 | 1 | Project skeleton, docker-compose, health endpoint | Done |
 | 2 | Auth: signup, login, JWT, roles | Done |
 | 3 | Problems: admin CRUD, list and detail | Done |
-| 4 | Test cases (sample and hidden) | Next |
-| 5 | Submission endpoint and queue | |
+| 4 | Test cases (sample and hidden) | Done |
+| 5 | Submission endpoint and queue | Next |
 | 6 | Worker and sandbox judging | |
 | 7 | Frontend | |
 | 8 | Contests and leaderboard | |
@@ -180,7 +180,7 @@ the "secure by default" idea: forgetting something should leave a door locked, n
 | `GET /problems` | Anyone | Published problems, with `difficulty`, `search`, `limit`, `offset` |
 | `GET /problems/{slug}` | Anyone | One published problem |
 | `GET /admin/problems` | Admin | All problems, including drafts |
-| `POST /admin/problems` | Admin | Create (as a draft unless told otherwise) |
+| `POST /admin/problems` | Admin | Create, always as a draft |
 | `GET /admin/problems/{id}` | Admin | One problem, including drafts |
 | `PATCH /admin/problems/{id}` | Admin | Change only the fields sent |
 | `DELETE /admin/problems/{id}` | Admin | Delete |
@@ -237,7 +237,8 @@ the "secure by default" idea: forgetting something should leave a door locked, n
 1. `make dev`, then open http://localhost:8000/docs and click **Authorize** as an admin
 2. `POST /admin/problems` with a title, statement and difficulty
 3. `GET /problems`: it isn't listed, because it is a draft
-4. `PATCH /admin/problems/{id}` with `{"is_published": true}`
+4. `PATCH /admin/problems/{id}` with `{"is_published": true}` (since step 4, the problem
+   needs a test case first)
 5. `GET /problems`: now it is
 
 ### Interview questions
@@ -250,3 +251,101 @@ the "secure by default" idea: forgetting something should leave a door locked, n
   database protects the data from bugs, scripts and manual edits.
 - *What is wrong with offset pages?* Postgres still reads all the skipped rows, and rows
   added or removed between requests can shift the pages.
+
+---
+
+## Step 4: Test cases
+
+**Goal:** each problem has test cases. Samples are shown to users; the others are hidden
+and used only for judging.
+
+### New concepts
+
+**One-to-many with a foreign key.** One problem has many test cases, so each test case row
+stores a `problem_id`. Postgres refuses an id that doesn't exist, and `ON DELETE CASCADE`
+removes the test cases when their problem is deleted.
+
+**Row lock.** "Count the tests, then delete one" is two operations, and another request can
+slip in between. `SELECT ... FOR UPDATE` locks the problem's row until the transaction
+ends, so a second request that wants the same lock waits its turn.
+
+### Routes
+
+All are under `/admin/problems/{problem_id}/test-cases` and are admin only.
+
+| Route | What |
+|-------|------|
+| `GET` | List with short previews and lengths |
+| `POST` | Add one, hidden unless `is_sample` is true |
+| `GET /{id}` | Full input and expected output |
+| `PATCH /{id}` | Change only the fields sent |
+| `DELETE /{id}` | Delete |
+
+The public `GET /problems/{slug}` now includes `samples`.
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| A separate table | Edit one test at a time, and filter hidden ones in the query | A JSON list on the problem: rewrites everything on each edit, easy to leak hidden tests |
+| Hidden by default | If an admin forgets the flag, nothing leaks | Visible by default |
+| Publishing needs at least one test case | With no tests nothing can fail, so everything would be accepted | Trusting admins to remember |
+| New problems are always drafts | Follows from the rule above: a new problem has no tests yet | Allowing `is_published` on create, which could never succeed |
+| Text stored in Postgres, up to 1 million characters each, 100 tests per problem | One place for all data, simple backups | Files or object storage such as S3: better for very large tests |
+| The admin list returns previews | 100 full tests could be about 200 MB | Returning everything |
+
+### Files
+
+- `app/models/test_case.py`: the `TestCase` table.
+- `migrations/versions/0003_create_test_cases.py`: creates it, with an index on `problem_id`.
+- `app/api/admin_test_cases.py`: the routes above. `find_test_case()` also checks that the
+  test belongs to the problem in the address.
+- `app/api/admin_problems.py`: `find_problem(lock=True)` takes the row lock, and
+  `update_problem()` enforces the publish rule.
+- `app/api/problems.py`: loads samples with `is_sample` in the query, so hidden tests never
+  reach the public code at all.
+- `app/schemas.py`: the test case shapes. `PatchModel` now holds the update rules shared by
+  problems and test cases.
+
+### Details worth knowing
+
+- Windows line endings are converted on save. Otherwise a stray `\r` in the expected output
+  could fail a correct program.
+- Expected output must contain something visible, or a program that prints nothing could pass.
+
+### Known limits
+
+- Each test has exactly one correct answer. Problems with several valid answers would need
+  a custom checker program.
+- Editing tests doesn't re-judge earlier submissions.
+- The size limit is checked after the request body is read. Capping the body itself is
+  planned for step 10.
+
+### How it was checked
+
+- 66 automated tests in total, 19 of them new, including one that looks for hidden text
+  anywhere in the public responses.
+- On the running server, 25 times: both remaining tests of a published problem were deleted
+  at the same moment. Exactly one delete succeeded each time.
+- 10 simultaneous adds with 98 of 100 places used: exactly 2 succeeded.
+
+### Try it
+
+1. `make dev`, open http://localhost:8000/docs and click **Authorize** as an admin
+2. Create a problem and note its `id`
+3. Try to publish it: refused with 409
+4. `POST .../test-cases` with `{"input": "1 2", "expected_output": "3", "is_sample": true}`
+5. Add another without `is_sample`, then publish
+6. `GET /problems/{slug}`: only the sample is there
+
+### Interview questions
+
+- *How do you make sure hidden tests never leak?* They are hidden by default, the public
+  query filters them out in the database, the public response shape has only samples, and a
+  test searches the responses for hidden text.
+- *What is a race condition? Give an example.* Two requests each see two tests left, and
+  each deletes one, leaving none. Locking the problem row makes them take turns.
+- *Why index the foreign key?* Postgres doesn't do it automatically, and without it, finding
+  one problem's tests means scanning every test in the table.
+- *When would you move test data out of Postgres?* When tests reach many megabytes. Object
+  storage is cheaper for big files, and workers can cache them.

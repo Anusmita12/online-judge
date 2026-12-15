@@ -58,12 +58,18 @@ To make yourself an admin, sign up first, then:
 make make-admin EMAIL=you@example.com
 ```
 
+Then load ten starter problems (3 easy, 4 medium, 3 hard):
+
+```bash
+make seed
+```
+
 Log in again and an **Admin** link appears. From there you can add problems, their test
 cases, and contests.
 
 To judge more submissions in parallel, run `make worker` in extra terminals.
 
-Other commands: `make test`, `make test-web`, `make migrate`, `make infra-down`, `make help`.
+Other commands: `make test`, `make test-web`, `make seed`, `make migrate`, `make infra-down`, `make help`.
 
 Design decisions and how each part works: [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
 

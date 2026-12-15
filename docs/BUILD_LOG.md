@@ -965,6 +965,39 @@ finished ones. Losing a job is not.
 
 ---
 
+## Starter problems
+
+`make seed` adds ten original problems (3 easy, 4 medium, 3 hard), so the site isn't empty.
+
+| Problem | Level | Idea |
+|---------|-------|------|
+| The Busiest Moment | Easy | Running total |
+| The Missing Page | Easy | Sum of 1 to n |
+| Warm Spell | Easy | One pass over the list |
+| Boxes in Boxes | Medium | Stack |
+| Coffee Budget | Medium | Sliding window |
+| Enough Rooms | Medium | Sorting events |
+| Island Survey | Medium | Flood fill on a grid |
+| One Free Road | Hard | Dijkstra on two copies of the map |
+| Festival Plan | Hard | Dynamic programming with binary search |
+| Class Photo | Hard | Counting pairs out of order with merge sort |
+
+**How do you know the expected answers are right?** They aren't typed in by hand. A reference
+solution works them out, and a test compares it with a second, much simpler solution on 300
+small random inputs per problem. Two different methods rarely make the same mistake. This is
+called *differential testing*, or stress testing in competitive programming.
+
+The reference solutions were also submitted to the real judge: all ten pass, using at most
+about a tenth of the time limit in Python. Slow solutions to Coffee Budget, Festival Plan and
+Class Photo run out of time, as intended.
+
+The solutions are in `backend/app/seed_problems.py`, so anyone who reads the repo can find
+them. For a real contest, keep the problems out of a public repo.
+
+Loading is safe to repeat: problems that already exist are skipped, even if edited since.
+
+---
+
 ## What I would do next
 
 1. **A stronger sandbox** (gVisor or Firecracker) and separate judging machines, before any

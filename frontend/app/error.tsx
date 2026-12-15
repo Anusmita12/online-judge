@@ -4,7 +4,7 @@
 export default function ErrorPage({ retry }: { error: unknown; retry: () => void }) {
   return (
     <div className="mx-auto w-full max-w-lg px-4 py-20">
-      <h1 className="text-xl font-semibold">This page couldn&apos;t load</h1>
+      <h1 className="text-xl font-bold">This page couldn&apos;t load</h1>
       <p className="mt-2 text-muted">
         The server may be starting up or not running. Wait a moment, then try again.
       </p>

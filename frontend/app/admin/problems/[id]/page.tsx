@@ -13,7 +13,7 @@ export default async function EditProblemPage({ params }: PageProps<"/admin/prob
   return (
     <>
       <div className="mb-5 flex flex-wrap items-baseline gap-x-4">
-        <h1 className="min-w-0 text-2xl font-semibold break-words">{problem.title}</h1>
+        <h1 className="min-w-0 text-3xl break-words">{problem.title}</h1>
         <PublishedLabel published={problem.is_published} />
         {problem.is_published && (
           <Link href={`/problems/${problem.slug}`} className="text-sm text-accent underline">

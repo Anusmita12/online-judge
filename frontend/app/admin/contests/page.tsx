@@ -14,7 +14,7 @@ export default async function AdminContestsPage({ searchParams }: PageProps<"/ad
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Contests</h1>
+        <h1 className="text-3xl">Contests</h1>
         <Link href="/admin/contests/new" className="button">
           New contest
         </Link>
@@ -25,7 +25,7 @@ export default async function AdminContestsPage({ searchParams }: PageProps<"/ad
             <li key={contest.id}>
               <Link
                 href={`/admin/contests/${contest.id}`}
-                className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3 hover:bg-page"
+                className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3 hover:bg-sunken"
               >
                 <span className="min-w-0 flex-1 font-medium break-words">{contest.title}</span>
                 <span className="text-sm text-muted">

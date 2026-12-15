@@ -18,14 +18,14 @@ export default async function ContestsPage({ searchParams }: PageProps<"/contest
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-semibold">Contests</h1>
+      <h1 className="text-3xl">Contests</h1>
       {items.length > 0 ? (
         <ul className="panel mt-5 divide-y divide-line">
           {items.map((contest) => (
             <li key={contest.id}>
               <Link
                 href={`/contests/${contest.id}`}
-                className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 hover:bg-page"
+                className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 hover:bg-sunken"
               >
                 <span className="min-w-0 font-medium break-words">{contest.title}</span>
                 <span className="text-sm">

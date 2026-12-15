@@ -38,7 +38,7 @@ export function TestCases({ problemId, tests }: Props) {
   return (
     <section className="mt-10">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Test cases</h2>
+        <h2 className="text-xl font-extrabold">Test cases</h2>
         {editing === null && (
           <button onClick={() => setEditing("new")} className="button-quiet">
             Add test case
@@ -145,7 +145,7 @@ function TestCaseForm({
 
   return (
     <form onSubmit={save} className="panel mt-4 space-y-4 p-4">
-      <h3 className="font-semibold">{test ? "Edit test case" : "New test case"}</h3>
+      <h3 className="font-bold">{test ? "Edit test case" : "New test case"}</h3>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextOrFile name="Input" value={input} onChange={setInput} onError={setError} />
         <TextOrFile name="Expected output" value={output} onChange={setOutput} onError={setError} />

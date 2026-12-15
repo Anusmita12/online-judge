@@ -9,6 +9,7 @@ import {
   submissionProblemPath,
   toLocalInput,
 } from "./contest.ts";
+import { acceptance, BALLOON_COLORS, bunch, colorForPosition, colorForSlug } from "./balloon.ts";
 import { errorText } from "./errors.ts";
 import { describe, formatMemory, formatRuntime, pollDelayMs } from "./format.ts";
 import { isSameOrigin, safeNextPath, secondsUntilExpiry } from "./session.ts";
@@ -106,4 +107,28 @@ test("times survive the trip through a date input, in any time zone", () => {
     if (original === undefined) delete process.env.TZ;
     else process.env.TZ = original;
   }
+});
+
+test("a problem keeps its balloon colour, and contest problems differ", () => {
+  assert.equal(colorForSlug("two-sum"), colorForSlug("two-sum"));
+  assert.ok(BALLOON_COLORS.includes(colorForSlug("")));
+  const contest = BALLOON_COLORS.map((_, i) => colorForPosition(i));
+  assert.equal(new Set(contest).size, BALLOON_COLORS.length);
+  assert.equal(colorForPosition(BALLOON_COLORS.length), colorForPosition(0));
+});
+
+test("balloons in a bunch never sit on top of each other", () => {
+  for (const count of [1, 2, 11, 40]) {
+    const spots = bunch(count, 35);
+    for (const [i, a] of spots.entries()) {
+      for (const b of spots.slice(i + 1)) {
+        assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 45, `${count} balloons`);
+      }
+    }
+  }
+});
+
+test("acceptance needs at least one submission", () => {
+  assert.equal(acceptance(0, 0), "–");
+  assert.equal(acceptance(1, 3), "33%");
 });

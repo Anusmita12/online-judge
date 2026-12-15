@@ -1,32 +1,33 @@
 @import "tailwindcss";
 
-/* Named by role, not by colour, so dark mode only has to change this list. */
+/* Named by role, not by colour, so dark mode only has to change this list.
+   The site itself is black and white. Colour is kept for balloons, verdicts and links. */
 :root {
-  --page: #f5f6f8;
+  --page: #ffffff;
   --panel: #ffffff;
-  --ink: #161a22;
-  --muted: #5c6575;
-  --line: #dde1e8;
-  --accent: #2a4fd0;
-  --on-accent: #ffffff;
-  --good: #0f7a55;
-  --warn: #8f5a00;
-  --bad: #bf3024;
+  --sunken: #f0f3f5;
+  --ink: #14181f;
+  --muted: #59616d;
+  --line: #d3d9df;
+  --accent: #1d55b5;
+  --good: #17764a;
+  --warn: #8a5a00;
+  --bad: #bd2c26;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #0f1217;
-    --panel: #171b22;
-    --ink: #e6e9ef;
-    --muted: #98a2b3;
-    --line: #2a303b;
-    --accent: #8ea8ff;
-    --on-accent: #0f1217;
-    --good: #4cc495;
-    --warn: #e0a84a;
-    --bad: #f4867b;
+    --page: #16181b;
+    --panel: #16181b;
+    --sunken: #212429;
+    --ink: #eeece7;
+    --muted: #a5a9af;
+    --line: #373b41;
+    --accent: #8fb8ff;
+    --good: #5cc98f;
+    --warn: #e2b04f;
+    --bad: #f58d83;
     color-scheme: dark;
   }
 }
@@ -34,16 +35,16 @@
 @theme inline {
   --color-page: var(--page);
   --color-panel: var(--panel);
+  --color-sunken: var(--sunken);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-accent: var(--accent);
-  --color-on-accent: var(--on-accent);
   --color-good: var(--good);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
-  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, Menlo, monospace;
+  --font-sans: var(--font-overpass), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-overpass-mono), ui-monospace, Menlo, monospace;
 }
 
 @layer base {
@@ -55,6 +56,11 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+  h1 {
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
   button:not(:disabled) {
     cursor: pointer;
   }
@@ -62,19 +68,20 @@
 
 @layer components {
   .button {
-    @apply inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-on-accent hover:opacity-90 disabled:opacity-60;
+    @apply inline-flex items-center justify-center rounded bg-ink px-4 pt-2.5 pb-2 text-sm leading-tight font-bold text-page hover:opacity-85 disabled:opacity-50;
   }
   .field {
-    @apply w-full rounded-md border border-line bg-panel px-3 py-2 text-sm placeholder:text-muted;
+    @apply w-full rounded border border-muted bg-page px-3 py-2 text-sm placeholder:text-muted;
   }
+  /* Like a printed scoreboard: a strong line on top, thin ones between rows. */
   .panel {
-    @apply rounded-lg border border-line bg-panel;
+    @apply border-t-2 border-b border-t-ink border-b-line;
   }
   .button-quiet {
-    @apply inline-flex items-center justify-center rounded-md border border-line bg-panel px-4 py-2 text-sm font-medium hover:bg-page disabled:opacity-60;
+    @apply inline-flex items-center justify-center rounded border border-ink px-4 pt-2.5 pb-2 text-sm leading-tight font-bold hover:bg-sunken disabled:opacity-50;
   }
   .code-block {
-    @apply overflow-x-auto rounded-md border border-line bg-page p-3 font-mono text-[13px] leading-relaxed whitespace-pre;
+    @apply overflow-x-auto rounded bg-sunken p-3 font-mono text-[13px] leading-relaxed whitespace-pre;
   }
 
   /* Problem statements, written in Markdown. */
@@ -99,10 +106,10 @@
     @apply text-accent underline;
   }
   .prose code {
-    @apply rounded bg-page px-1 py-0.5 font-mono text-[13px];
+    @apply rounded bg-sunken px-1 py-0.5 font-mono text-[13px];
   }
   .prose pre {
-    @apply overflow-x-auto rounded-md border border-line bg-page p-3 leading-relaxed;
+    @apply overflow-x-auto rounded bg-sunken p-3 leading-relaxed;
   }
   .prose pre code {
     @apply bg-transparent p-0;
@@ -113,5 +120,28 @@
   .prose th,
   .prose td {
     @apply border border-line px-3 py-1 text-left;
+  }
+}
+
+/* A balloon rises once, when a submission is accepted. */
+@keyframes rise {
+  from {
+    transform: translateY(3.5rem) rotate(-8deg);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(-0.35rem) rotate(4deg);
+    opacity: 1;
+  }
+  to {
+    transform: none;
+  }
+}
+.balloon-rise {
+  animation: rise 1.1s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .balloon-rise {
+    animation: none;
   }
 }

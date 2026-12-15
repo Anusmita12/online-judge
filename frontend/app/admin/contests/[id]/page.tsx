@@ -12,7 +12,7 @@ export default async function EditContestPage({ params }: PageProps<"/admin/cont
   return (
     <>
       <div className="mb-5 flex flex-wrap items-baseline gap-x-4">
-        <h1 className="min-w-0 text-2xl font-semibold break-words">{contest.title}</h1>
+        <h1 className="min-w-0 text-3xl break-words">{contest.title}</h1>
         <PublishedLabel published={contest.is_published} />
         <Link href={`/contests/${contest.id}`} className="text-sm text-accent underline">
           View page

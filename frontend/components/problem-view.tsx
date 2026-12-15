@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { colorForSlug } from "@/lib/balloon";
 import { formatLimit } from "@/lib/format";
 import { apiGet, getUser } from "@/lib/server-api";
 import type { Page, ProblemDetail, SubmissionSummary } from "@/lib/types";
@@ -19,20 +20,23 @@ type Props = {
   /** Shown above the title, e.g. a link back to the contest. */
   header?: ReactNode;
   closed?: string;
+  /** Its balloon. Contests colour problems by position instead. */
+  color?: string;
 };
 
 /** Statement on one side, editor on the other. Used for practice and for contests. */
-export async function ProblemView({ problem, path, header, closed }: Props) {
+export async function ProblemView({ problem, path, header, closed, color }: Props) {
+  const balloon = color ?? colorForSlug(problem.slug);
   const user = await getUser();
   const history = user
     ? await apiGet<Page<SubmissionSummary>>(`/submissions?problem=${problem.slug}&limit=5`)
     : null;
 
   return (
-    <div className="grid flex-1 lg:h-[calc(100dvh-3.5rem-1px)] lg:flex-none lg:grid-cols-2">
+    <div className="grid flex-1 lg:h-[calc(100dvh-3.5rem-2px)] lg:flex-none lg:grid-cols-2">
       <article className="min-w-0 px-4 py-6 sm:px-6 lg:overflow-y-auto">
         {header}
-        <h1 className="text-2xl font-semibold break-words">{problem.title}</h1>
+        <h1 className="text-3xl break-words">{problem.title}</h1>
         <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-muted">
           <DifficultyLabel difficulty={problem.difficulty} />
           <span>Time limit {formatLimit(problem.time_limit_ms)}</span>
@@ -43,9 +47,29 @@ export async function ProblemView({ problem, path, header, closed }: Props) {
           <Markdown remarkPlugins={[remarkGfm]}>{problem.statement}</Markdown>
         </div>
 
+        {problem.tags.length > 0 && (
+          // Closed at first, because the topic can give away the idea.
+          <details className="mt-5 text-sm">
+            <summary className="cursor-pointer text-muted">Show topics</summary>
+            <p className="mt-1">
+              {problem.tags.map((tag, index) => (
+                <span key={tag}>
+                  {index > 0 && ", "}
+                  <Link
+                    href={`/problems?tag=${encodeURIComponent(tag)}`}
+                    className="text-accent underline"
+                  >
+                    {tag}
+                  </Link>
+                </span>
+              ))}
+            </p>
+          </details>
+        )}
+
         {problem.samples.map((sample, index) => (
           <section key={index} className="mt-6">
-            <h2 className="font-semibold">Sample {index + 1}</h2>
+            <h2 className="font-bold">Sample {index + 1}</h2>
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               {(
                 [
@@ -68,7 +92,7 @@ export async function ProblemView({ problem, path, header, closed }: Props) {
         {history && history.items.length > 0 && (
           <section className="mt-8">
             <div className="flex items-baseline justify-between">
-              <h2 className="font-semibold">Your latest submissions</h2>
+              <h2 className="font-bold">Your latest submissions</h2>
               <Link href="/submissions" className="text-sm text-accent underline">
                 See all
               </Link>
@@ -81,7 +105,7 @@ export async function ProblemView({ problem, path, header, closed }: Props) {
       </article>
       <section
         aria-label="Your solution"
-        className="h-[80dvh] min-w-0 border-t border-line bg-panel lg:h-auto lg:min-h-0 lg:border-t-0 lg:border-l"
+        className="h-[80dvh] min-w-0 border-t-2 border-ink lg:h-auto lg:min-h-0 lg:border-t-0 lg:border-l lg:border-line"
       >
         {/* A new key per problem, so one problem's code never appears in another. */}
         <WorkspaceLoader
@@ -90,6 +114,8 @@ export async function ProblemView({ problem, path, header, closed }: Props) {
           loggedIn={user !== null}
           path={path}
           closed={closed}
+          color={balloon}
+          hasSamples={problem.samples.length > 0}
         />
       </section>
     </div>

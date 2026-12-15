@@ -11,19 +11,14 @@ const TONES: Record<Tone, string> = {
 export function VerdictLabel({ status, verdict }: { status: Status; verdict: Verdict | null }) {
   const { label, tone } = describe(status, verdict);
   return (
-    <span className={`font-semibold ${TONES[tone]}`}>
+    <span className={`font-bold ${TONES[tone]}`}>
       {label}
       {tone === "waiting" && <span className="animate-pulse">…</span>}
     </span>
   );
 }
 
-const DIFFICULTIES: Record<Difficulty, string> = {
-  easy: "text-good",
-  medium: "text-warn",
-  hard: "text-bad",
-};
-
+/** No colour here on purpose: on this site colour means a balloon or a verdict. */
 export function DifficultyLabel({ difficulty }: { difficulty: Difficulty }) {
-  return <span className={`capitalize ${DIFFICULTIES[difficulty]}`}>{difficulty}</span>;
+  return <span className="capitalize">{difficulty}</span>;
 }

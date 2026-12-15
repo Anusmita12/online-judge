@@ -39,3 +39,11 @@ export function loadLanguage(): Language {
 export function saveLanguage(language: Language) {
   write("language", language);
 }
+
+export function loadInput(slug: string): string {
+  return read(`input:${slug}`) ?? "";
+}
+
+export function saveInput(slug: string, input: string) {
+  write(`input:${slug}`, input);
+}

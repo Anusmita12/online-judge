@@ -28,7 +28,7 @@ export function ConfirmButton({ label, question, onConfirm, disabled }: Props) {
           setAsking(false);
           onConfirm();
         }}
-        className="font-semibold text-bad underline"
+        className="font-bold text-bad underline"
       >
         Yes, delete
       </button>

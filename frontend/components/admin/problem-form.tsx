@@ -45,6 +45,11 @@ export function ProblemForm({ problem }: { problem?: AdminProblem }) {
       time_limit_ms: Number(form.get("time_limit_ms")),
       memory_limit_mb: Number(form.get("memory_limit_mb")),
       statement,
+      tags: String(form.get("tags"))
+        .toLowerCase()
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
     };
     if (problem) {
       if (await run(send("PATCH", `/admin/problems/${problem.id}`, body), "Saved")) router.refresh();
@@ -109,6 +114,16 @@ export function ProblemForm({ problem }: { problem?: AdminProblem }) {
             <option value="medium">Medium</option>
             <option value="hard">Hard</option>
           </select>
+        </label>
+        <label className="block text-sm font-medium">
+          Topics
+          <input
+            name="tags"
+            defaultValue={problem?.tags.join(", ")}
+            placeholder="sorting, graphs"
+            maxLength={200}
+            className="field mt-1"
+          />
         </label>
         <div className="grid grid-cols-2 gap-4">
           <label className="block text-sm font-medium">

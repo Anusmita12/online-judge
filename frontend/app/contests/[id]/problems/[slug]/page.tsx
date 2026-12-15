@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { Countdown } from "@/components/countdown";
 import { ProblemView } from "@/components/problem-view";
+import { colorForPosition } from "@/lib/balloon";
 import { phaseAt } from "@/lib/contest";
 import { getContest } from "@/lib/get-contest";
 import { getProblem } from "@/lib/get-problem";
@@ -17,8 +18,9 @@ async function load({ params }: Props) {
   if (!contest.problems) redirect(`/contests/${contest.id}`);
   const path = `/contests/${contest.id}/problems/${encodeURIComponent(slug)}`;
   const problem = await getProblem(path);
-  const label = contest.problems.find((p) => p.slug === problem.slug)?.label;
-  return { contest, path, problem: { ...problem, title: `${label}. ${problem.title}` } };
+  const position = contest.problems.findIndex((p) => p.slug === problem.slug);
+  const label = contest.problems[position]?.label;
+  return { contest, path, color: colorForPosition(position), problem: { ...problem, title: `${label}. ${problem.title}` } };
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -26,7 +28,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function ContestProblemPage(props: Props) {
-  const { contest, path, problem } = await load(props);
+  const { contest, path, color, problem } = await load(props);
   const phase = phaseAt(contest, Date.parse(contest.server_time));
   const closed =
     phase === "ended"
@@ -41,6 +43,7 @@ export default async function ContestProblemPage(props: Props) {
       problem={problem}
       path={path}
       closed={closed}
+      color={color}
       header={
         <div className="mb-3 flex flex-wrap justify-between gap-x-4 text-sm">
           <Link href={`/contests/${contest.id}`} className="text-accent underline">

@@ -47,7 +47,7 @@ export function AuthForm({ mode, next }: { mode: "login" | "signup"; next: strin
   const other = signup ? "/login" : "/signup";
   return (
     <div className="mx-auto w-full max-w-sm px-4 py-16">
-      <h1 className="text-2xl font-semibold">{signup ? "Create your account" : "Log in"}</h1>
+      <h1 className="text-3xl">{signup ? "Create your account" : "Log in"}</h1>
       <form onSubmit={submit} className="mt-6 space-y-4">
         <label className="block text-sm font-medium">
           {signup ? "Username" : "Username or email"}

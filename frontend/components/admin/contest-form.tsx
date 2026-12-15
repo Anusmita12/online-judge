@@ -146,7 +146,7 @@ export default function ContestForm({ contest }: { contest?: AdminContest }) {
 
       {contest && (
         <section className="mt-10">
-          <h2 className="text-lg font-semibold">Problems</h2>
+          <h2 className="text-xl font-extrabold">Problems</h2>
           <p className="mt-1 text-sm text-muted">
             In contest order. Drafts are fine: people who joined see them when the contest starts.
             The list can&apos;t change after that.

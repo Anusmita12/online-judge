@@ -23,7 +23,7 @@ export default async function AdminProblemsPage({ searchParams }: PageProps<"/ad
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Problems</h1>
+        <h1 className="text-3xl">Problems</h1>
         <Link href="/admin/problems/new" className="button">
           New problem
         </Link>
@@ -47,7 +47,7 @@ export default async function AdminProblemsPage({ searchParams }: PageProps<"/ad
             <li key={problem.id}>
               <Link
                 href={`/admin/problems/${problem.id}`}
-                className="flex items-baseline justify-between gap-4 px-4 py-3 hover:bg-page"
+                className="flex items-baseline justify-between gap-4 px-4 py-3 hover:bg-sunken"
               >
                 <span className="min-w-0 font-medium break-words">{problem.title}</span>
                 <PublishedLabel published={problem.is_published} />

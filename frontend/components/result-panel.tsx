@@ -4,6 +4,7 @@ import { formatMemory, formatRuntime } from "@/lib/format";
 import type { SubmissionDetail } from "@/lib/types";
 import { useSubmission } from "@/lib/use-submission";
 
+import { Balloon } from "./balloon";
 import { VerdictLabel } from "./labels";
 
 const HINTS: Partial<Record<NonNullable<SubmissionDetail["verdict"]>, string>> = {
@@ -16,9 +17,11 @@ const HINTS: Partial<Record<NonNullable<SubmissionDetail["verdict"]>, string>> =
 /** The live verdict. Give it key={submission.id}, so a new submission starts fresh. */
 export function ResultPanel({
   initial,
+  color,
   onDone,
 }: {
   initial: SubmissionDetail;
+  color: string;
   onDone?: () => void;
 }) {
   const { submission, lost } = useSubmission(initial, onDone);
@@ -26,8 +29,18 @@ export function ResultPanel({
   return (
     <div>
       {/* Screen readers announce changes inside a status region. */}
-      <div role="status" className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-        <span className="text-lg">
+      <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        {verdict === "accepted" && (
+          <Balloon
+            color={color}
+            progress="solved"
+            size={54}
+            label=""
+            // Only when it was accepted just now, not when opening an old submission.
+            className={initial.status === "done" ? "" : "balloon-rise"}
+          />
+        )}
+        <span className="text-xl">
           <VerdictLabel status={status} verdict={verdict} />
         </span>
         {failed_test !== null && (

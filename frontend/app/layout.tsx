@@ -1,22 +1,16 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Overpass, Overpass_Mono } from "next/font/google";
 import Link from "next/link";
 
+import { Balloon } from "@/components/balloon";
 import { LogoutButton } from "@/components/logout-button";
+import { BALLOON_COLORS } from "@/lib/balloon";
 import { getUser } from "@/lib/server-api";
 
 import "./globals.css";
 
-const sans = IBM_Plex_Sans({
-  variable: "--font-plex-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
-const mono = IBM_Plex_Mono({
-  variable: "--font-plex-mono",
-  subsets: ["latin"],
-  weight: ["400", "500"],
-});
+const sans = Overpass({ variable: "--font-overpass", subsets: ["latin"] });
+const mono = Overpass_Mono({ variable: "--font-overpass-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: { default: "Online Judge", template: "%s · Online Judge" },
@@ -28,42 +22,45 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable} antialiased`}>
       <body className="flex min-h-dvh flex-col font-sans">
-        <header className="border-b border-line bg-panel">
+        <header className="border-b-2 border-ink">
           <nav
             aria-label="Main"
-            className="flex min-h-14 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-sm sm:px-6"
+            className="flex min-h-14 flex-wrap items-center gap-x-6 gap-y-1 px-4 pt-3 pb-2 text-[15px] sm:px-6"
           >
-            <Link href="/problems" className="text-base font-semibold">
+            <Link href="/" className="flex items-center gap-2 text-lg leading-none font-extrabold">
+              <Balloon color={BALLOON_COLORS[0]} progress="solved" size={28} label="" />
               Online Judge
             </Link>
-            <Link href="/problems" className="text-muted hover:text-ink">
+            <Link href="/problems" className="hover:underline">
               Problems
             </Link>
-            <Link href="/contests" className="text-muted hover:text-ink">
+            <Link href="/contests" className="hover:underline">
               Contests
             </Link>
             {user && (
-              <Link href="/submissions" className="text-muted hover:text-ink">
-                My submissions
+              <Link href="/submissions" className="hover:underline">
+                Submissions
               </Link>
             )}
             {user?.role === "admin" && (
-              <Link href="/admin/problems" className="text-muted hover:text-ink">
+              <Link href="/admin/problems" className="hover:underline">
                 Admin
               </Link>
             )}
-            <div className="ml-auto flex items-center gap-4">
+            <div className="ml-auto flex items-center gap-5">
               {user ? (
                 <>
-                  <span className="font-medium">{user.username}</span>
+                  <Link href={`/users/${user.username}`} className="font-bold hover:underline">
+                    {user.username}
+                  </Link>
                   <LogoutButton />
                 </>
               ) : (
                 <>
-                  <Link href="/login" className="text-muted hover:text-ink">
+                  <Link href="/login" className="hover:underline">
                     Log in
                   </Link>
-                  <Link href="/signup" className="button py-1.5">
+                  <Link href="/signup" className="button">
                     Sign up
                   </Link>
                 </>

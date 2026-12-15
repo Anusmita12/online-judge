@@ -3,15 +3,17 @@ import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { Balloon } from "@/components/balloon";
 import { Countdown } from "@/components/countdown";
 import { JoinButton } from "@/components/join-button";
 import { DifficultyLabel } from "@/components/labels";
 import { LocalTime } from "@/components/local-time";
 import { StandingsTable } from "@/components/standings-table";
+import { colorForPosition } from "@/lib/balloon";
 import { formatLength, phaseAt } from "@/lib/contest";
 import { getContest } from "@/lib/get-contest";
 import { apiGet, getUser } from "@/lib/server-api";
-import type { Standings } from "@/lib/types";
+import type { Progress, Standings } from "@/lib/types";
 
 type Props = PageProps<"/contests/[id]">;
 
@@ -28,11 +30,18 @@ export default async function ContestPage({ params }: Props) {
   ]);
   const phase = phaseAt(contest, Date.parse(contest.server_time));
 
+  const mine = standings.rows.find((row) => row.username === user?.username);
+  function progressOn(index: number): Progress | null {
+    const cell = mine?.cells[index];
+    if (!cell) return null;
+    return cell.solved_minute !== null ? "solved" : "tried";
+  }
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold break-words">{contest.title}</h1>
+          <h1 className="text-3xl break-words">{contest.title}</h1>
           <p className="mt-1 text-sm text-muted">
             <LocalTime iso={contest.starts_at} />, {formatLength(contest)}.{" "}
             {contest.participants} joined.
@@ -65,17 +74,18 @@ export default async function ContestPage({ params }: Props) {
       )}
 
       <section className="mt-8">
-        <h2 className="text-lg font-semibold">Problems</h2>
+        <h2 className="text-xl font-extrabold">Problems</h2>
         {contest.problems ? (
           <ul className="panel mt-3 divide-y divide-line">
-            {contest.problems.map((problem) => (
+            {contest.problems.map((problem, index) => (
               <li key={problem.slug}>
                 <Link
                   href={`/contests/${contest.id}/problems/${problem.slug}`}
-                  className="flex items-baseline gap-4 px-4 py-3 hover:bg-page"
+                  className="flex items-center gap-4 py-3 hover:bg-sunken"
                 >
-                  <span className="font-mono text-muted">{problem.label}</span>
-                  <span className="min-w-0 flex-1 font-medium break-words">{problem.title}</span>
+                  <Balloon color={colorForPosition(index)} progress={progressOn(index)} />
+                  <span className="w-4 font-extrabold">{problem.label}</span>
+                  <span className="min-w-0 flex-1 font-bold break-words">{problem.title}</span>
                   <span className="text-sm">
                     <DifficultyLabel difficulty={problem.difficulty} />
                   </span>

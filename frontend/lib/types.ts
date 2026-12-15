@@ -21,7 +21,17 @@ export type User = {
 
 export type ProblemSummary = { slug: string; title: string; difficulty: Difficulty };
 
+export type Progress = "solved" | "tried";
+
+export type ProblemListItem = ProblemSummary & {
+  tags: string[];
+  submissions: number;
+  accepted: number;
+  progress: Progress | null;
+};
+
 export type ProblemDetail = ProblemSummary & {
+  tags: string[];
   statement: string;
   time_limit_ms: number;
   memory_limit_mb: number;
@@ -72,6 +82,7 @@ export type Standings = {
 
 export type AdminProblem = ProblemSummary & {
   id: number;
+  tags: string[];
   statement: string;
   time_limit_ms: number;
   memory_limit_mb: number;
@@ -93,4 +104,27 @@ export type AdminContest = ContestSummary & {
   description: string;
   is_published: boolean;
   problems: { id: number; label: string; title: string }[];
+};
+
+export type RunResult = {
+  compile_error: string | null;
+  failed: boolean;
+  cases: {
+    input: string;
+    output: string;
+    expected: string | null;
+    verdict: Verdict;
+    error: string;
+    runtime_ms: number;
+    memory_kb: number;
+  }[];
+};
+
+export type Profile = {
+  username: string;
+  joined_at: string;
+  submissions: number;
+  contests: number;
+  by_difficulty: { difficulty: Difficulty; solved: number; total: number }[];
+  solved: (ProblemSummary & { solved_at: string })[];
 };

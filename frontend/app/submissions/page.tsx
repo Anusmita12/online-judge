@@ -17,7 +17,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
   );
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-semibold">My submissions</h1>
+      <h1 className="text-3xl">My submissions</h1>
       {items.length > 0 ? (
         <div className="panel mt-5">
           <SubmissionTable items={items} />

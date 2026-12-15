@@ -5,20 +5,36 @@ Run with: uv run python -m app.worker. Start several to judge in parallel.
 
 import logging
 import signal
+import threading
 from collections.abc import Iterator
+from enum import Enum, auto
 
 from redis import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db import new_session
 from app.job_queue import JobQueue
 from app.judge.judge import JudgeTest, Outcome, judge
+from app.judge.sandbox import docker_is_up
 from app.models import Language, Problem, Submission, SubmissionStatus, TestCase, Verdict
+from app.recovery import Heartbeat, sweep_until
 
 logger = logging.getLogger("worker")
+
 CLAIM_WAIT_SECONDS = 2
+RETRY_SECONDS = 3
+# One bad submission could crash every worker that touches it. This stops it from going round
+# forever.
+MAX_ATTEMPTS = 3
+
+
+class Result(Enum):
+    JUDGED = auto()
+    SKIPPED = auto()  # nothing to do
+    RETRY = auto()  # our fault, and worth another try
 
 
 def load_tests(test_ids: list[int]) -> Iterator[JudgeTest]:
@@ -29,13 +45,17 @@ def load_tests(test_ids: list[int]) -> Iterator[JudgeTest]:
         yield JudgeTest(test.input, test.expected_output, test.is_sample)
 
 
-def judge_submission(submission_id: int) -> Outcome | None:
-    """Judge and save. Returns None if there was nothing to do."""
+def judge_submission(submission_id: int) -> Result:
     # The session is closed before judging, so no database connection is held for seconds.
     with new_session() as db:
         submission = db.get(Submission, submission_id)
         if submission is None or submission.status == SubmissionStatus.DONE:
-            return None  # removed, or a duplicate job: both are expected with this queue
+            return Result.SKIPPED  # removed, or a duplicate job: both are expected
+        if submission.attempts >= MAX_ATTEMPTS:
+            # Every earlier try ended without a verdict, so whole workers must have died.
+            logger.error("Giving up on submission %s", submission_id)
+            save(submission_id, Outcome(Verdict.INTERNAL_ERROR))
+            return Result.JUDGED
         problem = db.get_one(Problem, submission.problem_id)
         # Samples first, so a failure is usually on a test the user can see.
         test_ids = list(
@@ -46,6 +66,9 @@ def judge_submission(submission_id: int) -> Outcome | None:
             )
         )
         submission.status = SubmissionStatus.RUNNING
+        # Counted before judging: a worker that dies can't count afterwards.
+        submission.attempts += 1
+        last_try = submission.attempts >= MAX_ATTEMPTS
         db.commit()
 
     try:
@@ -62,9 +85,12 @@ def judge_submission(submission_id: int) -> Outcome | None:
     except Exception:
         # Whatever broke is ours, not the user's. Log the details and say only that much.
         logger.exception("Could not judge submission %s", submission_id)
+        if not last_try:
+            return Result.RETRY
         outcome = Outcome(Verdict.INTERNAL_ERROR)
     save(submission_id, outcome)
-    return outcome
+    logger.info("Submission %s: %s", submission_id, outcome.verdict)
+    return Result.JUDGED
 
 
 def save(submission_id: int, outcome: Outcome) -> None:
@@ -73,7 +99,8 @@ def save(submission_id: int, outcome: Outcome) -> None:
     with new_session() as db:
         db.execute(
             update(Submission)
-            .where(Submission.id == submission_id)
+            # If two workers judged it after all, the first verdict stays.
+            .where(Submission.id == submission_id, Submission.status != SubmissionStatus.DONE)
             .values(
                 status=SubmissionStatus.DONE,
                 verdict=outcome.verdict,
@@ -89,36 +116,53 @@ def save(submission_id: int, outcome: Outcome) -> None:
 class Worker:
     def __init__(self, queue: JobQueue) -> None:
         self._queue = queue
-        self._stopping = False
+        self.stopping = threading.Event()
 
     def stop(self, *_: object) -> None:
         """Finish the current submission, then exit."""
         logger.info("Stopping after the current submission")
-        self._stopping = True
+        self.stopping.set()
 
     def run(self) -> None:
         logger.info("Waiting for submissions")
-        while not self._stopping:
-            submission_id = self._queue.claim(CLAIM_WAIT_SECONDS)
-            if submission_id is None:
-                continue
-            outcome = judge_submission(submission_id)
-            self._queue.finish(submission_id)
-            logger.info(
-                "Submission %s: %s", submission_id, outcome.verdict if outcome else "skipped"
-            )
+        while not self.stopping.is_set():
+            try:
+                self._work_once()
+            except (RedisError, SQLAlchemyError) as error:
+                # Keep running and try again: Redis or Postgres may just be restarting. A job
+                # we were on has no heartbeat now, so the sweeper will put it back.
+                logger.warning("Lost a connection, trying again: %s", error)
+                self.stopping.wait(RETRY_SECONDS)
+
+    def _work_once(self) -> None:
+        submission_id = self._queue.claim(CLAIM_WAIT_SECONDS)
+        if submission_id is None:
+            return
+        with Heartbeat(self._queue, submission_id):
+            result = judge_submission(submission_id)
+            if result is Result.RETRY:
+                self._queue.put_back(submission_id)
+            else:
+                self._queue.finish(submission_id)
+        if result is Result.RETRY:
+            self._wait_for_docker()
+
+    def _wait_for_docker(self) -> None:
+        """Docker is the usual reason for a failure. Taking more jobs while it is down would
+        only use up their attempts."""
+        while not self.stopping.wait(RETRY_SECONDS) and not docker_is_up():
+            logger.warning("Docker isn't responding; waiting for it")
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     # No socket timeout here: waiting for a job is this client's normal state.
-    worker = Worker(JobQueue(Redis.from_url(get_settings().redis_url, socket_timeout=None)))
+    queue = JobQueue(Redis.from_url(get_settings().redis_url, socket_timeout=None))
+    worker = Worker(queue)
     signal.signal(signal.SIGINT, worker.stop)
     signal.signal(signal.SIGTERM, worker.stop)
-    try:
-        worker.run()
-    except RedisError as error:
-        raise SystemExit(f"Lost the connection to Redis: {error}") from error
+    threading.Thread(target=sweep_until, args=(worker.stopping, queue), daemon=True).start()
+    worker.run()
 
 
 if __name__ == "__main__":

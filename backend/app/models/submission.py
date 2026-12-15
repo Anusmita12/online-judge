@@ -78,6 +78,8 @@ class Submission(Base):
     language: Mapped[str] = mapped_column(String(20))
     code: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default=SubmissionStatus.QUEUED)
+    # How often judging was started. More than once means a worker died or Docker failed.
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
     # These stay empty until the submission has been judged.
     verdict: Mapped[str | None] = mapped_column(String(30))
     runtime_ms: Mapped[int | None]

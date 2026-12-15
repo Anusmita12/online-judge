@@ -57,6 +57,14 @@ def docker(*args: str, stdin: bytes | None = None) -> bytes:
     return done.stdout
 
 
+def docker_is_up() -> bool:
+    try:
+        docker("version", "--format={{.Server.Version}}")
+    except SandboxError:
+        return False
+    return True
+
+
 @lru_cache
 def cpu_count() -> int:
     """CPUs that Docker can use; on a Mac, that's its Linux VM rather than the Mac itself."""

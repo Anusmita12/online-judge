@@ -3,10 +3,12 @@
 from contextlib import nullcontext
 
 import pytest
+from redis.exceptions import RedisError
 
 from app import models, worker
 from app.judge.judge import Outcome
 from app.models import Problem, Submission, User, Verdict
+from app.worker import Result
 
 
 @pytest.fixture(autouse=True)
@@ -64,19 +66,49 @@ def test_saves_the_outcome_and_runs_samples_first(db, submission, fake_judge):
     assert submission.message == "badtext"
 
 
-def test_judge_failure_is_not_blamed_on_the_user(db, submission, fake_judge):
-    fake_judge(RuntimeError("docker is down"))
-    worker.judge_submission(submission.id)
+def test_judge_failure_is_retried_and_never_blamed_on_the_user(db, submission, fake_judge):
+    calls = fake_judge(RuntimeError("docker is down"))
+    assert worker.judge_submission(submission.id) is Result.RETRY
+    assert worker.judge_submission(submission.id) is Result.RETRY
+    db.refresh(submission)
+    assert (submission.verdict, submission.attempts) == (None, 2)
+    assert worker.judge_submission(submission.id) is Result.JUDGED
     db.refresh(submission)
     assert submission.verdict == "internal_error"
     assert submission.message is None  # details go to the log only
+    assert len(calls) == worker.MAX_ATTEMPTS
+
+
+def test_a_failure_followed_by_success_gives_the_real_verdict(db, submission, fake_judge):
+    fake_judge(RuntimeError("hiccup"))
+    worker.judge_submission(submission.id)
+    fake_judge(Outcome(Verdict.ACCEPTED))
+    assert worker.judge_submission(submission.id) is Result.JUDGED
+    db.refresh(submission)
+    assert submission.verdict == "accepted"
+
+
+def test_a_submission_that_keeps_killing_workers_is_given_up(db, submission, fake_judge):
+    calls = fake_judge(Outcome(Verdict.ACCEPTED))
+    submission.status, submission.attempts = "running", worker.MAX_ATTEMPTS
+    db.commit()
+    assert worker.judge_submission(submission.id) is Result.JUDGED
+    db.refresh(submission)
+    assert (submission.verdict, calls) == ("internal_error", [])
+
+
+def test_the_first_verdict_stays(db, submission):
+    worker.save(submission.id, Outcome(Verdict.ACCEPTED))
+    worker.save(submission.id, Outcome(Verdict.INTERNAL_ERROR))
+    db.refresh(submission)
+    assert submission.verdict == "accepted"
 
 
 def test_duplicate_and_unknown_jobs_are_skipped(submission, fake_judge):
     calls = fake_judge(Outcome(Verdict.ACCEPTED))
-    assert worker.judge_submission(submission.id) is not None
-    assert worker.judge_submission(submission.id) is None
-    assert worker.judge_submission(999_999) is None
+    assert worker.judge_submission(submission.id) is Result.JUDGED
+    assert worker.judge_submission(submission.id) is Result.SKIPPED
+    assert worker.judge_submission(999_999) is Result.SKIPPED
     assert len(calls) == 1
 
 
@@ -88,6 +120,7 @@ def test_worker_empties_the_queue_and_stops_after_the_current_job(queue, monkeyp
         seen.append(submission_id)
         if submission_id == 2:
             w.stop()
+        return Result.JUDGED
 
     monkeypatch.setattr(worker, "judge_submission", judge_submission)
     for job in (1, 2, 3):
@@ -95,3 +128,42 @@ def test_worker_empties_the_queue_and_stops_after_the_current_job(queue, monkeyp
     w.run()
     assert seen == [1, 2]
     assert queue.claim(0.05) == 3  # left for the next worker
+
+
+def test_failed_jobs_go_to_the_back_and_the_worker_waits_for_docker(queue, monkeypatch):
+    w = worker.Worker(queue)
+    seen, docker_answers = [], iter([False, False, True])
+
+    def judge_submission(submission_id):
+        seen.append(submission_id)
+        if seen == [1]:
+            return Result.RETRY
+        if submission_id == 1:
+            w.stop()
+        return Result.JUDGED
+
+    monkeypatch.setattr(worker, "judge_submission", judge_submission)
+    monkeypatch.setattr(worker, "docker_is_up", lambda: next(docker_answers))
+    monkeypatch.setattr(worker, "RETRY_SECONDS", 0.01)
+    queue.enqueue(1)
+    queue.enqueue(2)
+    w.run()
+    assert seen == [1, 2, 1]
+    assert next(docker_answers, "all used") == "all used"
+    assert queue.all_jobs() == set()
+
+
+def test_worker_survives_lost_connections(queue, monkeypatch):
+    w = worker.Worker(queue)
+    claims = iter([RedisError("restarting"), RedisError("restarting"), None])
+
+    def claim(timeout):
+        answer = next(claims)
+        if answer is None:
+            w.stop()
+            return None
+        raise answer
+
+    monkeypatch.setattr(queue, "claim", claim)
+    monkeypatch.setattr(worker, "RETRY_SECONDS", 0.01)
+    w.run()  # returns normally instead of crashing

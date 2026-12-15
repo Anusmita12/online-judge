@@ -4,7 +4,15 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from app.models import Difficulty
 
@@ -42,6 +50,8 @@ MemoryLimitMb = Annotated[int, Field(ge=16, le=512)]
 
 
 class ProblemCreate(BaseModel):
+    """New problems are always drafts: they can't be published until they have a test case."""
+
     # Unknown fields are an error, so a typo can't be silently ignored.
     model_config = ConfigDict(extra="forbid")
 
@@ -51,20 +61,12 @@ class ProblemCreate(BaseModel):
     difficulty: Difficulty
     time_limit_ms: TimeLimitMs = 2000
     memory_limit_mb: MemoryLimitMb = 256
-    is_published: bool = False
 
 
-class ProblemUpdate(BaseModel):
-    """Every field is optional: only the ones sent are changed. Slug can't be changed."""
+class PatchModel(BaseModel):
+    """Base for updates: every field is optional, and only the ones sent are changed."""
 
     model_config = ConfigDict(extra="forbid")
-
-    title: Title | None = None
-    statement: Statement | None = None
-    difficulty: Difficulty | None = None
-    time_limit_ms: TimeLimitMs | None = None
-    memory_limit_mb: MemoryLimitMb | None = None
-    is_published: bool | None = None
 
     @field_validator("*")
     @classmethod
@@ -73,6 +75,17 @@ class ProblemUpdate(BaseModel):
         if value is None:
             raise ValueError("must not be null")
         return value
+
+
+class ProblemUpdate(PatchModel):
+    """Slug is missing on purpose: it can't be changed."""
+
+    title: Title | None = None
+    statement: Statement | None = None
+    difficulty: Difficulty | None = None
+    time_limit_ms: TimeLimitMs | None = None
+    memory_limit_mb: MemoryLimitMb | None = None
+    is_published: bool | None = None
 
 
 class ProblemSummary(BaseModel):
@@ -85,14 +98,25 @@ class ProblemSummary(BaseModel):
     difficulty: Difficulty
 
 
+class SampleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    input: str
+    expected_output: str
+
+
 class ProblemDetail(ProblemSummary):
     statement: str
     time_limit_ms: int
     memory_limit_mb: int
+    samples: list[SampleOut]
 
 
-class ProblemAdminOut(ProblemDetail):
+class ProblemAdminOut(ProblemSummary):
     id: int
+    statement: str
+    time_limit_ms: int
+    memory_limit_mb: int
     is_published: bool
     created_at: datetime
     updated_at: datetime
@@ -106,3 +130,58 @@ class ProblemPage(BaseModel):
 class ProblemAdminPage(BaseModel):
     items: list[ProblemAdminOut]
     total: int
+
+
+# --- Test cases ---
+
+MAX_TEST_CASE_CHARS = 1_000_000
+
+
+def use_unix_newlines(text: str) -> str:
+    """Text pasted from Windows uses \\r\\n, which could break a correct program."""
+    return text.replace("\r\n", "\n")
+
+
+TestInput = Annotated[
+    str, Field(max_length=MAX_TEST_CASE_CHARS), AfterValidator(use_unix_newlines)
+]
+# Must contain something visible: if blank output were correct, an empty program would pass.
+ExpectedOutput = Annotated[
+    str, Field(max_length=MAX_TEST_CASE_CHARS, pattern=r"\S"), AfterValidator(use_unix_newlines)
+]
+
+
+class TestCaseCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input: TestInput = ""  # some problems take no input
+    expected_output: ExpectedOutput
+    is_sample: bool = False  # hidden unless the admin says otherwise
+
+
+class TestCaseUpdate(PatchModel):
+    input: TestInput | None = None
+    expected_output: ExpectedOutput | None = None
+    is_sample: bool | None = None
+
+
+class TestCaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    input: str
+    expected_output: str
+    is_sample: bool
+
+
+class TestCaseSummary(BaseModel):
+    """A row in the admin list: only the start of each text, because tests can be huge."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    is_sample: bool
+    input_preview: str
+    input_length: int
+    expected_output_preview: str
+    expected_output_length: int

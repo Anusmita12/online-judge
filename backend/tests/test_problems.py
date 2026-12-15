@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from app.api.admin_problems import slugify
@@ -8,10 +10,18 @@ SUM = {"title": "Two Sum", "statement": "Add **two** numbers.", "difficulty": "e
 
 @pytest.fixture
 def create(client, admin_headers):
-    """Create a problem as an admin and return the response."""
+    """Create a problem as an admin and return the response. publish=True also gives it a
+    test case and publishes it."""
 
-    def _create(**changes):
-        return client.post("/admin/problems", json={**SUM, **changes}, headers=admin_headers)
+    def _create(publish=False, **changes):
+        response = client.post("/admin/problems", json={**SUM, **changes}, headers=admin_headers)
+        if publish:
+            url = f"/admin/problems/{response.json()['id']}"
+            test = {"input": "1 2", "expected_output": "3"}
+            client.post(f"{url}/test-cases", json=test, headers=admin_headers)
+            published = client.patch(url, json={"is_published": True}, headers=admin_headers)
+            assert published.status_code == 200
+        return response
 
     return _create
 
@@ -20,9 +30,9 @@ def test_every_admin_route_rejects_visitors_and_normal_users(client, user_header
     # Reads the routes from the app's own API description, so new ones are covered too.
     paths = create_app().openapi()["paths"]
     routes = [(m, p) for p, methods in paths.items() if p.startswith("/admin") for m in methods]
-    assert len(routes) >= 5
+    assert len(routes) >= 10
     for method, path in routes:
-        url = path.replace("{problem_id}", "1")
+        url = re.sub(r"\{\w+\}", "1", path)
         assert client.request(method, url).status_code == 401, (method, path)
         response = client.request(method, url, headers=user_headers)
         assert response.status_code == 403, (method, path)
@@ -37,23 +47,24 @@ def test_create_uses_defaults_and_starts_as_draft(create):
 
 
 def test_drafts_are_hidden_until_published(client, create, admin_headers):
-    problem_id = create().json()["id"]
+    create()
     assert client.get("/problems").json() == {"items": [], "total": 0}
     assert client.get("/problems/two-sum").status_code == 404
     assert client.get("/admin/problems", headers=admin_headers).json()["total"] == 1
 
-    url = f"/admin/problems/{problem_id}"
-    client.patch(url, json={"is_published": True}, headers=admin_headers)
+    create(publish=True, title="Ready")
     assert client.get("/problems").json()["total"] == 1
-    assert client.get("/problems/two-sum").json()["statement"] == SUM["statement"]
+    assert client.get("/problems/ready").json()["statement"] == SUM["statement"]
 
 
 def test_public_responses_have_only_public_fields(client, create):
-    create(is_published=True)
+    create(publish=True)
     summary = client.get("/problems").json()["items"][0]
     assert set(summary) == {"slug", "title", "difficulty"}
     detail = client.get("/problems/two-sum").json()
-    assert set(detail) == set(summary) | {"statement", "time_limit_ms", "memory_limit_mb"}
+    assert set(detail) == set(summary) | {
+        "statement", "time_limit_ms", "memory_limit_mb", "samples"
+    }
 
 
 def test_duplicate_slug_conflicts(create):
@@ -72,6 +83,7 @@ def test_duplicate_slug_conflicts(create):
         {"time_limit_ms": 0},
         {"memory_limit_mb": 100_000},
         {"tittle": "typo"},
+        {"is_published": True},  # new problems are always drafts
     ],
 )
 def test_invalid_problem_is_rejected(create, change):
@@ -101,7 +113,7 @@ def test_delete(client, create, admin_headers):
 
 def test_filter_search_and_pages(client, create):
     for title, difficulty in [("Two Sum", "easy"), ("Sum 100%", "hard"), ("Graph", "hard")]:
-        create(title=title, difficulty=difficulty, is_published=True)
+        create(title=title, difficulty=difficulty, publish=True)
 
     def titles(**params):
         return [p["title"] for p in client.get("/problems", params=params).json()["items"]]

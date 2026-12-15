@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import DbSession, require_admin
 from app.api.problems import Limit, Offset
-from app.models import Problem
+from app.models import Problem, TestCase
 from app.schemas import ProblemAdminOut, ProblemAdminPage, ProblemCreate, ProblemUpdate
 
 router = APIRouter(
@@ -27,11 +27,17 @@ def slugify(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")
 
 
-def find_problem(db: Session, problem_id: int) -> Problem:
-    problem = db.get(Problem, problem_id)
+def find_problem(db: Session, problem_id: int, *, lock: bool = False) -> Problem:
+    """lock=True makes other requests that also lock this problem wait until we commit."""
+    problem = db.get(Problem, problem_id, with_for_update=lock)
     if problem is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
     return problem
+
+
+def count_test_cases(db: Session, problem_id: int) -> int:
+    query = select(func.count()).select_from(TestCase).where(TestCase.problem_id == problem_id)
+    return db.scalar(query) or 0
 
 
 @router.get("", response_model=ProblemAdminPage)
@@ -68,7 +74,13 @@ def get_any_problem(problem_id: int, db: DbSession) -> Problem:
 
 @router.patch("/{problem_id}", response_model=ProblemAdminOut)
 def update_problem(problem_id: int, body: ProblemUpdate, db: DbSession) -> Problem:
-    problem = find_problem(db, problem_id)
+    # Locked, so the last test case can't be deleted while we publish.
+    problem = find_problem(db, problem_id, lock=True)
+    if body.is_published and count_test_cases(db, problem_id) == 0:
+        # With no tests nothing can fail, so every submission would be accepted.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Add at least one test case before publishing"
+        )
     # exclude_unset keeps only the fields that were actually in the request.
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(problem, field, value)

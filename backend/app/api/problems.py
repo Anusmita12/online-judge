@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
 from app.api.deps import DbSession
-from app.models import Difficulty, Problem
+from app.models import Difficulty, Problem, TestCase
 from app.schemas import ProblemDetail, ProblemPage
 
 router = APIRouter(prefix="/problems", tags=["problems"])
@@ -37,9 +37,23 @@ def list_problems(
 
 
 @router.get("/{slug}", response_model=ProblemDetail)
-def get_problem(slug: str, db: DbSession) -> Problem:
+def get_problem(slug: str, db: DbSession) -> dict[str, object]:
     problem = db.scalar(select(Problem).where(Problem.slug == slug, Problem.is_published))
     if problem is None:
         # Drafts give the same 404 as problems that don't exist, so they aren't revealed.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
-    return problem
+    # is_sample in the query: hidden tests are never even loaded here.
+    samples = db.scalars(
+        select(TestCase)
+        .where(TestCase.problem_id == problem.id, TestCase.is_sample)
+        .order_by(TestCase.id)
+    ).all()
+    return {
+        "slug": problem.slug,
+        "title": problem.title,
+        "difficulty": problem.difficulty,
+        "statement": problem.statement,
+        "time_limit_ms": problem.time_limit_ms,
+        "memory_limit_mb": problem.memory_limit_mb,
+        "samples": samples,
+    }

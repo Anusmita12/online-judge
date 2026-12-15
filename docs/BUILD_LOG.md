@@ -9,8 +9,8 @@ designed that way, how it works, and how to check it.
 | 2 | Auth: signup, login, JWT, roles | Done |
 | 3 | Problems: admin CRUD, list and detail | Done |
 | 4 | Test cases (sample and hidden) | Done |
-| 5 | Submission endpoint and queue | Next |
-| 6 | Worker and sandbox judging | |
+| 5 | Submission endpoint and queue | Done |
+| 6 | Worker and sandbox judging | Next |
 | 7 | Frontend | |
 | 8 | Contests and leaderboard | |
 | 9 | Admin panel | |
@@ -349,3 +349,112 @@ The public `GET /problems/{slug}` now includes `samples`.
   one problem's tests means scanning every test in the table.
 - *When would you move test data out of Postgres?* When tests reach many megabytes. Object
   storage is cheaper for big files, and workers can cache them.
+
+---
+
+## Step 5: Submissions and the queue
+
+**Goal:** a logged-in user can submit code. The API saves it, queues it for judging and
+answers immediately. Judging itself comes in step 6.
+
+### New concept: a job queue
+
+Judging takes seconds and runs untrusted code, so it must not happen inside a web request.
+The API puts a job on a queue and a separate worker process takes it. A burst of
+submissions makes the queue longer, not the website slower, and more workers can be added
+without touching the API.
+
+### Flow
+
+```
+POST /problems/{slug}/submissions
+  → save to Postgres as "queued" → push the id to Redis → 202 with the submission
+
+Worker (step 6):   [pending] → claim → [processing] → judge → save verdict → finish
+Browser:           GET /submissions/{id} every second or so until status is "done"
+```
+
+### Routes
+
+| Route | Who | What |
+|-------|-----|------|
+| `POST /problems/{slug}/submissions` | Logged in | Submit code to a published problem |
+| `GET /submissions` | Logged in | Your own history, newest first; `problem` filters by slug |
+| `GET /submissions/{id}` | Owner or admin | One submission, with its code |
+
+### Why a small queue on Redis lists
+
+| Option | For | Against |
+|--------|-----|---------|
+| **Redis lists (chosen)** | About 20 lines, no hidden behaviour, full control over retries | Retry and crash recovery are ours to write (step 10) |
+| RQ | Retries built in, popular, simple | Hides the part worth understanding; a judge needs its own retry rules |
+| Celery | Schedules, workflows, many brokers | A lot of setup for one kind of job |
+
+For an ordinary product with many kinds of background jobs, RQ or Celery would be the
+better choice.
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| The job is only the submission id | Postgres stays the single source of truth; losing Redis loses no code | Putting the code in the job: two copies that can disagree |
+| Claiming moves the job to a "processing" list | If a worker dies, the job can still be found | A plain pop, where the job vanishes with the worker |
+| Save to Postgres first, then queue | A fast worker could otherwise look for a row that isn't there yet | Queue first |
+| If queueing fails, delete the row and return 503 | Better an honest error than "queued" forever | Keep the row and have a background task re-queue it |
+| `status` and `verdict` are separate | Where it is in the pipeline and how it went are different questions | One combined column |
+| Extra verdict `internal_error` | When the judge breaks, the user's code must not be blamed | Reporting it as a runtime error |
+| 202 rather than 201 | It says the work has been accepted but isn't finished | 201, also reasonable |
+
+### Files
+
+- `app/models/submission.py`: the table. The database enforces that a verdict exists
+  exactly when the status is `done`.
+- `migrations/versions/0004_create_submissions.py`: creates it. The index on
+  `(user_id, id)` serves "my submissions, newest first" directly.
+- `app/job_queue.py`: `JobQueue` with three operations: `enqueue`, `claim` and `finish`.
+  `claim` uses `BLMOVE`, one atomic Redis command, so two workers can't take the same job.
+- `app/api/submissions.py`: the routes.
+- `app/api/admin_problems.py`: deleting a problem that has submissions now gives 409.
+
+### Details worth knowing
+
+- **At-least-once delivery.** A job may arrive twice, or for a submission that was removed.
+  Exactly-once can't be guaranteed across two systems, so the worker has to cope with both.
+- **Two systems can't be updated as one.** If the API dies between saving and queueing, the
+  submission stays `queued` with no job. Step 10 adds a sweep that re-queues these.
+- Someone else's submission gives 404, not 403, so nobody can probe which ids exist.
+- `lazy="raise"` on the problem relationship turns an accidental query per row (the "N+1"
+  problem) into an error instead of a slow page.
+
+### Known limits
+
+- Nothing is judged yet, so submissions stay `queued`.
+- There is no limit on how fast someone can submit (step 10).
+- Jobs left on "processing" by a dead worker are not retried yet (step 10).
+
+### How it was checked
+
+- 85 automated tests in total, 19 of them new.
+- On the running server: 200 submissions, 10 at a time, with 4 stand-in workers. Every job
+  was claimed exactly once, and no worker got a job before its row was visible.
+- With Redis unreachable: 503 in 0.2 seconds, and no submission left behind.
+
+### Try it
+
+1. `make dev`, open http://localhost:8000/docs and log in
+2. You need a published problem (see step 4)
+3. `POST /problems/{slug}/submissions` with `{"language": "python", "code": "print(3)"}`
+4. See the waiting job: `docker compose exec redis redis-cli lrange judge:pending 0 -1`
+5. `GET /submissions`: the status is `queued`
+
+### Interview questions
+
+- *Why use a queue at all?* Judging is slow, risky and comes in bursts. A queue keeps the
+  API fast and lets judging scale separately.
+- *What happens if a worker crashes halfway?* The job is still on the processing list, so
+  it can be found and retried.
+- *At-least-once or exactly-once?* At-least-once, with a worker that can safely handle the
+  same job twice.
+- *What if Postgres succeeds and Redis fails?* This is the dual-write problem. Here the row
+  is removed and the user told to retry, and a sweep covers crashes. A stricter solution is
+  the outbox pattern: write the job in the same database transaction, then copy it to Redis.

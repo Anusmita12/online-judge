@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -17,6 +18,12 @@ class Settings(BaseSettings):
     app_name: str = "Online Judge API"
     database_url: str = "postgresql+psycopg://judge:change-me-local-only@localhost:5433/judge"
     redis_url: str = "redis://localhost:6379/0"
+
+    # No default on purpose: a guessable secret would let anyone forge an admin token.
+    # `make setup` generates a random one into .env.
+    jwt_secret: str = Field(min_length=32)
+    access_token_minutes: int = 60
+
     # How long a readiness check waits for Postgres/Redis before calling them down.
     dependency_timeout_seconds: float = 2.0
 

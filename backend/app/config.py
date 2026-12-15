@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # Long enough that nobody is logged out in the middle of a contest.
     access_token_minutes: int = 12 * 60
 
+    submissions_per_minute: int = 10  # per user
+    logins_per_minute: int = 10  # per account name
+
     # How long a readiness check waits for Postgres/Redis before calling them down.
     dependency_timeout_seconds: float = 2.0
 

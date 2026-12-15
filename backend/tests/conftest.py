@@ -22,6 +22,7 @@ from app.db import get_db
 from app.job_queue import JobQueue, get_queue
 from app.main import create_app
 from app.models import User, UserRole
+from app.rate_limit import RateLimiter, get_rate_limiter
 from app.security import create_access_token
 
 TEST_DB = "judge_test"
@@ -65,16 +66,25 @@ def queue() -> Iterator[JobQueue]:
     """A real Redis queue under its own name, so tests never touch real jobs."""
     with Redis.from_url(get_settings().redis_url) as redis:
         test_queue = JobQueue(redis, name="test-judge")
-        redis.delete(test_queue.pending, test_queue.processing)
         yield test_queue
-        redis.delete(test_queue.pending, test_queue.processing)
+        for key in redis.scan_iter("test-judge:*"):
+            redis.delete(key)
 
 
 @pytest.fixture
-def client(db: Session, queue: JobQueue) -> TestClient:
+def limiter() -> Iterator[RateLimiter]:
+    with Redis.from_url(get_settings().redis_url) as redis:
+        yield RateLimiter(redis, prefix="test-rate")
+        for key in redis.scan_iter("test-rate:*"):
+            redis.delete(key)
+
+
+@pytest.fixture
+def client(db: Session, queue: JobQueue, limiter: RateLimiter) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_queue] = lambda: queue
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
     return TestClient(app)
 
 

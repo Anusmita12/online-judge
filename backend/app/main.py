@@ -14,6 +14,7 @@ from app.api import (
     problems,
     submissions,
 )
+from app.body_limit import BodyLimitMiddleware
 from app.config import get_settings
 
 
@@ -26,6 +27,7 @@ def invalid_data(request: Request, error: DataError) -> JSONResponse:
 def create_app() -> FastAPI:
     """App factory: building the app in a function keeps tests isolated and setup explicit."""
     app = FastAPI(title=get_settings().app_name)
+    app.add_middleware(BodyLimitMiddleware)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(problems.router)

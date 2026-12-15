@@ -1,15 +1,19 @@
+import logging
+from hashlib import sha256
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from redis.exceptions import RedisError
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import AppSettings, CurrentUser, DbSession
+from app.api.deps import AppSettings, CurrentUser, DbSession, Limiter
 from app.models import User
 from app.schemas import SignupRequest, TokenOut, UserOut
 from app.security import DUMMY_HASH, create_access_token, hash_password, verify_password
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -36,10 +40,20 @@ def signup(body: SignupRequest, db: DbSession) -> User:
 
 @router.post("/login", response_model=TokenOut)
 def login(
-    form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession, settings: AppSettings
+    form: Annotated[OAuth2PasswordRequestForm, Depends()],
+    db: DbSession,
+    settings: AppSettings,
+    limiter: Limiter,
 ) -> TokenOut:
     """The "username" field accepts either a username or an email."""
     name = form.username.strip().lower()
+    try:
+        # Slows down password guessing. Counted whether or not the account exists, so this
+        # doesn't reveal which ones do. A hash of the name keeps the Redis key short and safe.
+        limiter.check("login", sha256(name.encode()).hexdigest(), settings.logins_per_minute)
+    except RedisError:
+        # Without Redis nobody can be counted, but locking everyone out would be worse.
+        logger.exception("Login rate limit unavailable")
     user = db.scalar(
         select(User).where(or_(func.lower(User.username) == name, func.lower(User.email) == name))
     )

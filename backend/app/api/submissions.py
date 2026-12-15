@@ -8,7 +8,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import AppSettings, CurrentUser, DbSession, Limiter
 from app.api.problems import Limit, Offset
 from app.job_queue import JobQueue, get_queue
 from app.models import Problem, Submission, UserRole
@@ -17,11 +17,41 @@ from app.schemas import SubmissionCreate, SubmissionDetail, SubmissionPage
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["submissions"])
 
-Queue = Annotated[JobQueue, Depends(get_queue)]
+JUDGE_UNAVAILABLE = HTTPException(
+    status.HTTP_503_SERVICE_UNAVAILABLE,
+    "The judge is unavailable right now; please submit again shortly",
+)
+
+
+class Submitter:
+    """Saving and queueing, shared by practice and contest submissions."""
+
+    def __init__(
+        self,
+        db: DbSession,
+        queue: Annotated[JobQueue, Depends(get_queue)],
+        limiter: Limiter,
+        settings: AppSettings,
+    ) -> None:
+        self._db = db
+        self._queue = queue
+        self._limiter = limiter
+        self._limit = settings.submissions_per_minute
+
+    def submit(self, submission: Submission) -> Submission:
+        try:
+            # Judging is by far the most expensive thing a user can ask for. Called last, so
+            # requests refused for other reasons aren't counted.
+            self._limiter.check("submit", submission.user_id, self._limit)
+        except RedisError as error:
+            raise JUDGE_UNAVAILABLE from error
+        return save_and_queue(self._db, self._queue, submission)
+
+
+SubmitterDep = Annotated[Submitter, Depends()]
 
 
 def save_and_queue(db: Session, queue: JobQueue, submission: Submission) -> Submission:
-    """Shared by practice and contest submissions."""
     db.add(submission)
     # Commit before queueing: a fast worker could otherwise look for a row it can't see yet.
     db.commit()
@@ -33,10 +63,7 @@ def save_and_queue(db: Session, queue: JobQueue, submission: Submission) -> Subm
         # showing "queued" forever.
         db.delete(submission)
         db.commit()
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "The judge is unavailable right now; please submit again shortly",
-        ) from error
+        raise JUDGE_UNAVAILABLE from error
     return submission
 
 
@@ -47,16 +74,14 @@ def save_and_queue(db: Session, queue: JobQueue, submission: Submission) -> Subm
     status_code=status.HTTP_202_ACCEPTED,
 )
 def submit(
-    slug: str, body: SubmissionCreate, user: CurrentUser, db: DbSession, queue: Queue
+    slug: str, body: SubmissionCreate, user: CurrentUser, db: DbSession, submitter: SubmitterDep
 ) -> Submission:
     problem = db.scalar(select(Problem).where(Problem.slug == slug, Problem.is_published))
     if problem is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
 
-    return save_and_queue(
-        db,
-        queue,
-        Submission(user_id=user.id, problem=problem, language=body.language, code=body.code),
+    return submitter.submit(
+        Submission(user_id=user.id, problem=problem, language=body.language, code=body.code)
     )
 
 

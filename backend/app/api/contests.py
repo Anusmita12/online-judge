@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, DbSession, OptionalUser
 from app.api.problems import Limit, Offset, problem_detail
-from app.api.submissions import Queue, save_and_queue
+from app.api.submissions import SubmitterDep
 from app.models import (
     Contest,
     ContestParticipant,
@@ -168,7 +168,7 @@ def submit_in_contest(
     body: SubmissionCreate,
     user: CurrentUser,
     db: DbSession,
-    queue: Queue,
+    submitter: SubmitterDep,
 ) -> Submission:
     # One clock reading decides whether it is in time and is saved as the submission time, so
     # the two can never disagree. How long judging takes doesn't matter.
@@ -182,9 +182,7 @@ def submit_in_contest(
     if not has_joined(db, contest, user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Join the contest first")
     problem = find_contest_problem(db, contest_id, slug)
-    return save_and_queue(
-        db,
-        queue,
+    return submitter.submit(
         Submission(
             user_id=user.id,
             problem=problem,
@@ -192,7 +190,7 @@ def submit_in_contest(
             language=body.language,
             code=body.code,
             created_at=now,
-        ),
+        )
     )
 
 

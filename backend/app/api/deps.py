@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import User, UserRole
+from app.rate_limit import RateLimiter, get_rate_limiter
 from app.security import read_access_token
 
 # Reads the "Authorization: Bearer <token>" header; also adds the Authorize button in /docs.
@@ -18,6 +19,7 @@ optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error
 
 DbSession = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
+Limiter = Annotated[RateLimiter, Depends(get_rate_limiter)]
 
 
 def get_current_user(

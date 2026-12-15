@@ -46,6 +46,10 @@ To make yourself an admin, sign up first, then:
 make make-admin EMAIL=you@example.com
 ```
 
+To run a contest, create it as an admin at http://localhost:8000/docs: `POST
+/admin/contests`, then `PUT /admin/contests/{id}/problems`, then `PATCH` it with
+`{"is_published": true}`.
+
 To judge more submissions in parallel, run `make worker` in extra terminals.
 
 Other commands: `make test`, `make test-web`, `make migrate`, `make infra-down`, `make help`.

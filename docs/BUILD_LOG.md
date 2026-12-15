@@ -12,8 +12,8 @@ designed that way, how it works, and how to check it.
 | 5 | Submission endpoint and queue | Done |
 | 6 | Worker and sandbox judging | Done |
 | 7 | Frontend | Done |
-| 8 | Contests and leaderboard | Next |
-| 9 | Admin panel | |
+| 8 | Contests and leaderboard | Done |
+| 9 | Admin panel | Next |
 | 10 | Hardening | |
 
 ## The system in one picture
@@ -678,7 +678,8 @@ Live verdict:    browser asks /api/submissions/{id} every 0.7 s until status is 
 
 ### Known limits
 
-- The login lasts 60 minutes, then you log in again. Drafts survive this.
+- The login lasts a limited time (60 minutes at first, 12 hours since step 8). Drafts
+  survive logging in again.
 - `npm audit` reports DOMPurify, a library inside the editor. The flaw is in a template mode
   that isn't used here, and the suggested fix is an older editor. Check again on updates.
 - The unit tests cover the helper functions. Pages were checked by hand in a browser.
@@ -705,3 +706,116 @@ Live verdict:    browser asks /api/submissions/{id} every 0.7 s until status is 
   or server-sent events when many updates keep coming.
 - *What is the difference between server and client components?* Server components run only
   on the server and send HTML. Client components also run in the browser, for interaction.
+
+---
+
+## Step 8: Contests and the live leaderboard
+
+**Goal:** admins schedule a contest; people join, solve its problems inside a time window,
+and follow a live leaderboard.
+
+### New concept: derived data
+
+The leaderboard isn't stored. It is worked out from the submissions on every request.
+
+The original plan had a table of leaderboard entries. The trouble is that several workers
+judge at once, so verdicts arrive out of order. Suppose a second try is accepted before the
+first try turns out to be wrong: a stored score would need correcting, and every such case
+is a possible bug. Working it out from the source is always right, whatever the order.
+
+The price is work on each request. Measured with 1,000 people and 20,000 submissions: about
+130 ms.
+
+### Rules (ICPC style)
+
+- More problems solved ranks higher. Ties are broken by lower penalty.
+- Penalty of a solved problem: minutes from the contest start to the accepted submission,
+  plus 20 for each wrong try before it. Unsolved problems cost nothing.
+- Compilation errors and judge errors are free.
+- Equal results share a rank, and the next is skipped: 1, 1, 3.
+- What counts is when you submitted, not when it was judged.
+
+### Who sees what
+
+| | Before | During | After |
+|---|---|---|---|
+| Problems | Admins | People who joined | Everyone |
+| Submitting | – | People who joined | – |
+| Joining | Yes | Yes | – |
+| Standings | Everyone | Everyone, problems shown only as letters | Everyone |
+
+### Routes
+
+| Route | What |
+|-------|------|
+| `GET /contests`, `GET /contests/{id}` | List, and one contest |
+| `POST /contests/{id}/join` | Join |
+| `GET /contests/{id}/problems/{slug}` | A problem, if you may see it |
+| `POST /contests/{id}/problems/{slug}/submissions` | Submit for the contest |
+| `GET /contests/{id}/standings` | The leaderboard |
+| `/admin/contests` | Create, edit, publish, delete |
+| `PUT /admin/contests/{id}/problems` | Set the list of problems, in order |
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| Leaderboard worked out on request | Always right, even with verdicts out of order | A stored table, or a Redis sorted set: faster to read, hard to keep correct |
+| A contest submission is a normal submission with a `contest_id` | Queue, worker and sandbox need no changes | A separate table and pipeline |
+| Contests can use unpublished problems | Nobody can see them early | Publishing at the start by a timer, which could fail |
+| The start, problems and visibility lock once it begins | Changing them would change results people already earned | Trusting admins to be careful |
+| The end can still be moved while it runs | To make up for an outage | Locking everything |
+| The leaderboard refreshes every 5 seconds by polling | Same simple approach as verdicts | WebSockets |
+| Logins last 12 hours instead of 60 minutes | Nobody is logged out mid-contest. The `httpOnly` cookie limits the risk | Refresh tokens: safer, more to build |
+
+### Files
+
+- `app/standings.py`: the ranking, as pure functions. Tested without a database.
+- `app/models/contest.py`: contests, their problems, and who joined.
+- `app/models/submission.py`: two foreign keys make the database itself refuse a contest
+  submission for a foreign problem, or by someone who didn't join.
+- `app/api/contests.py`: `may_see_problems()` is the one place that decides who sees them.
+- `app/api/admin_contests.py`: managing contests. `is_locked()` decides what may change.
+- `frontend/components/countdown.tsx`: counts on from the server's time, and reloads the
+  page when the contest starts or ends.
+- `frontend/components/standings-table.tsx`: the live leaderboard. Pauses in hidden tabs and
+  stops once the result is final.
+- `frontend/components/problem-view.tsx`: the problem page, now shared by practice and
+  contests.
+
+### Details worth knowing
+
+- **One clock reading.** The time that decides whether a submission is in time is also saved
+  as its submission time, so the two can't disagree.
+- **Never trust the visitor's clock.** The API sends its own time with each contest, and the
+  countdown runs from that.
+- **Time zones.** Times must include a zone when a contest is created, are stored as exact
+  moments, and are shown in the reader's own zone.
+- Results are final only when the contest has ended *and* nothing is still being judged.
+
+### Known limits
+
+- Contests are created through the API docs page for now. Forms come in step 9.
+- With hundreds of people watching, the leaderboard should be cached for a few seconds, so
+  it is worked out once instead of once per viewer.
+- A late joiner's penalty still counts from the contest start.
+- Nothing stops people from sharing answers or using two accounts.
+
+### How it was checked
+
+- 33 new automated checks: 9 backend tests for the ranking, 21 for contest rules, and 3 for
+  the frontend helpers.
+- A real contest in the browser against two scripted rivals: the page opened by itself at
+  the start, the leaderboard updated live, and submitting closed by itself at the end.
+- Someone who hadn't joined couldn't reach the problems by any address.
+
+### Interview questions
+
+- *Why not store the leaderboard?* It is derived data. Storing it means keeping two things in
+  step, and verdicts arrive out of order. Store it only when measurements say you must.
+- *How would you scale it?* First a short cache. Then update one row per verdict, and
+  rebuild from the submissions if anything looks wrong.
+- *How do you stop people seeing the problems early?* One function decides, on the server,
+  from the server's clock. The page only shows what the API allowed.
+- *What if a submission arrives in the last second?* Its arrival time counts, not when the
+  judge gets to it.

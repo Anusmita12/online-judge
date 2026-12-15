@@ -1,24 +1,57 @@
 # Online Judge
 
-A LeetCode/Codeforces-style platform: problems, a browser code editor, sandboxed
-automatic judging, and timed contests with a live leaderboard.
+[![CI](https://github.com/Anusmita12/online-judge/actions/workflows/ci.yml/badge.svg)](https://github.com/Anusmita12/online-judge/actions/workflows/ci.yml)
+
+A programming contest platform. Write Python, C++ or Java in the browser, and your code runs
+against hidden tests in an isolated container within seconds. Solve a problem and you get its
+balloon, as at university programming contests.
+
+![Home page: a bunch of balloons, one for each problem](docs/screenshots/home.png)
+
+| Solve problems | Compete live |
+|---|---|
+| ![Problem page with an accepted solution](docs/screenshots/problem.png) | ![Contest with a live leaderboard](docs/screenshots/contest.png) |
 
 ```
 Browser → Next.js → FastAPI → Postgres
                        └→ Redis queue → workers → Docker sandbox → verdict → Postgres
 ```
 
+**Built with** FastAPI, PostgreSQL, SQLAlchemy, Redis, Docker, Next.js, TypeScript, Tailwind
+and a small supervisor in C.
+
 ## Features
 
 - **Judging** in Python, C++ and Java with six verdicts, in locked-down Docker containers:
   no network, read-only files, and limits on CPU, time, memory and processes
-- **Live verdicts** in the browser, with a Monaco editor and saved drafts
+- **Run** code on the samples or your own input, or submit it and watch the verdict arrive
+- **Progress:** solved marks, topics, acceptance rates and public profiles
 - **Contests** with a timed window, hidden problems and a live ICPC-style leaderboard
 - **Admin panel** for problems, sample and hidden tests, and contests
 - **Recovery:** if a worker dies while judging, its submission is judged by another one
 
 > The sandbox is meant for local use and people you know. Containers share one kernel, so a
 > public site would need a stronger wall, such as gVisor or Firecracker.
+
+## Interesting parts
+
+- **The fork bomb that froze the judge.** An attack test found it, and the kernel stack
+  explained it. [Step 6](docs/BUILD_LOG.md#step-6-worker-and-sandbox)
+- **A leaderboard that is never stored,** because verdicts arrive out of order.
+  [Step 8](docs/BUILD_LOG.md#step-8-contests-and-the-live-leaderboard)
+- **Surviving `kill -9`.** Workers send heartbeats, and lost jobs are found and judged again.
+  [Step 10](docs/BUILD_LOG.md#step-10-hardening)
+
+## Speed
+
+| Workers | Submissions judged per minute |
+|---|---|
+| 1 | 32 |
+| 2 | 58 |
+| 4 | 77 |
+
+Measured with `make bench` on a MacBook Air (Apple M1) with Docker Desktop: 40 Python submissions
+to the ten starter problems, each with 7 to 10 tests. Numbers vary by some percent per run.
 
 ## Prerequisites (macOS)
 
@@ -69,7 +102,7 @@ cases, and contests.
 
 To judge more submissions in parallel, run `make worker` in extra terminals.
 
-Other commands: `make test`, `make test-web`, `make seed`, `make migrate`, `make infra-down`, `make help`.
+Other commands: `make test`, `make test-web`, `make seed`, `make bench`, `make migrate`, `make infra-down`, `make help`.
 
 Design decisions and how each part works: [docs/BUILD_LOG.md](docs/BUILD_LOG.md).
 

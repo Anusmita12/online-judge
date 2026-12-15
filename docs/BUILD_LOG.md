@@ -15,6 +15,7 @@ designed that way, how it works, and how to check it.
 | 8 | Contests and leaderboard | Done |
 | 9 | Admin panel | Done |
 | 10 | Hardening | Done |
+| 11 | Run button, progress, new design, CI | Done |
 
 ## The system in one picture
 
@@ -542,7 +543,8 @@ were three causes, each hidden behind the one before:
    has no budget to overspend.
 
 After the fix, 60 out of 60 fork bombs were contained in under half a second. As a last
-resort, the worker also kills the container from outside if no report arrives.
+resort, the worker also gives up if no report arrives. (At first it then blamed the program,
+which was a mistake: see step 11.)
 
 **A second writable place.** A test that tries to write in every folder found
 `/dev/mqueue`, which the read-only setting doesn't cover. It is now blocked.
@@ -998,10 +1000,109 @@ Loading is safe to repeat: problems that already exist are skipped, even if edit
 
 ---
 
+## Step 11: Run button, progress, design and CI
+
+**Goal:** what people expect from such a site, a look of its own, and proof that it works.
+
+### New concept: throwaway data
+
+Pressing **Run** tries code on the samples or your own input. That isn't a submission, so it
+doesn't belong in Postgres. Runs live only in Redis and expire after 10 minutes.
+
+```
+POST /problems/{slug}/runs → job in Redis → worker's second thread → result in Redis
+Browser: GET /runs/{id} every half second until the result is there
+```
+
+| | Submission | Run |
+|---|---|---|
+| Stored in | Postgres | Redis, 10 minutes |
+| Tests | Hidden ones too, stops at the first failure | Samples or own input, always all |
+| If lost | Found and judged again | Press Run again |
+| Queue | Main queue | Its own, so it never waits behind judging |
+
+### What was added
+
+- **Progress:** each problem shows whether you solved or tried it, its topics, and how many
+  submissions were accepted. The list can be filtered by topic and progress.
+- **Profiles** at `/users/{name}`: solved problems by difficulty. Public, so no email address,
+  and no problems that aren't published.
+- **CI:** GitHub runs every test on each push, with real sandboxes.
+- **Benchmark:** `make bench` measures judging speed in its own database.
+
+### The design
+
+At ICPC contests each problem has a colour, and a team gets a balloon of that colour for
+solving it. So here each problem has its own balloon: filled when solved, an outline when
+tried. The home page ties them all into one bunch, and the leaderboard uses them too.
+Everything else is black and white, so colour always means something.
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| Runs in Redis with an expiry | Nothing to clean up, and Postgres keeps only what matters | A table plus a clean-up job |
+| A second thread in each worker for runs | Trying code stays quick while submissions are judged | One queue with priorities |
+| Topics as a Postgres array | Short labels with no data of their own | A tags table and a join table |
+| One query for a whole page of progress | The page costs the same for 1 or 100 problems | One query per problem (the "N+1" problem) |
+| Topics hidden until asked for, and never shown in a contest | They can give away the idea | Always visible |
+| Balloon colour worked out from the address | Always the same, nothing to store | A colour column |
+| The bunch is laid out like sunflower seeds | Even spacing for any number of balloons | Fixed positions |
+
+### Files
+
+- `app/runs.py`: `RunStore`, the queue and results of runs. `app/api/runs.py`: the routes.
+- `app/judge/judge.py`: `compiled()` now prepares the sandbox for both `judge()` and
+  `try_out()`.
+- `app/api/problems.py`: counts and progress. `app/api/users.py`: profiles.
+- `frontend/lib/balloon.ts`: colours and layout. `frontend/components/balloon.tsx`: drawing.
+- `frontend/components/run-panel.tsx`: results of a run. Correct samples are folded up.
+- `.github/workflows/ci.yml`: CI. `backend/bench/throughput.py`: the benchmark.
+
+### Problems hit
+
+- **An old login locked people out of public pages.** If the account behind a saved login was
+  deleted, even the problem list answered 401. On public pages, a bad login now counts as no
+  login. Found because the test browser still had a login from a deleted test account.
+
+- **A correct solution was judged "Time limit exceeded" after 0 ms.** It happened once in
+  hundreds of submissions, and only the benchmark noticed, because it checks that everything
+  is accepted. With 8 workers and 8 other programs hogging the CPU, it happened again. The
+  cause was the last resort from step 6: if no report came in time, it blamed the program. But
+  Docker can simply be slow on a busy machine. Now a missing report counts as the judge's
+  failure, so the submission is judged again. And a program that runs out of clock time without
+  using up its CPU time gets a second try. The rule: *never blame a program without a
+  measurement.*
+
+### Speed
+
+| Workers | Submissions judged per minute |
+|---|---|
+| 1 | 32 |
+| 2 | 58 |
+| 4 | 77 |
+
+Measured with `make bench` on a MacBook Air (Apple M1) with Docker Desktop: 40 Python submissions
+to the ten starter problems, each with 7 to 10 tests. Numbers vary by some percent per run.
+
+The program itself is a small part of this: each test costs about 0.2 seconds for Docker to
+start a process in the container. To go faster, the supervisor could run all tests in one go.
+
+### Interview questions
+
+- *Why isn't a run just a submission with a flag?* They need different guarantees. A
+  submission must never be lost; a run is worthless after a few minutes.
+- *Tell me about a bug that was hard to reproduce.* The false time limit above: rare, only under
+  load, and found by a benchmark that checks its own results.
+- *Why doesn't four times the workers give four times the speed?* They share one machine, and
+  one Docker service that starts every process.
+
+---
+
 ## What I would do next
 
 1. **A stronger sandbox** (gVisor or Firecracker) and separate judging machines, before any
    stranger could submit.
 2. **A short cache for the leaderboard**, for contests with hundreds of viewers.
-3. **Browser tests in CI.** Two of the bugs above appeared only in a real browser.
+3. **Browser tests in CI.** Several of the bugs above appeared only in a real browser.
 4. **Custom checkers**, for problems with more than one right answer.

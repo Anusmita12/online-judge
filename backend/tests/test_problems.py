@@ -72,11 +72,10 @@ def test_drafts_are_hidden_until_published(client, create, admin_headers):
 def test_public_responses_have_only_public_fields(client, create):
     create(publish=True)
     summary = client.get("/problems").json()["items"][0]
-    assert set(summary) == {"slug", "title", "difficulty"}
+    basic = {"slug", "title", "difficulty", "tags"}
+    assert set(summary) == basic | {"submissions", "accepted", "progress"}
     detail = client.get("/problems/two-sum").json()
-    assert set(detail) == set(summary) | {
-        "statement", "time_limit_ms", "memory_limit_mb", "samples"
-    }
+    assert set(detail) == basic | {"statement", "time_limit_ms", "memory_limit_mb", "samples"}
 
 
 def test_duplicate_slug_conflicts(create):
@@ -92,6 +91,8 @@ def test_duplicate_slug_conflicts(create):
         {"title": "两数之和"},  # no slug can be made from it
         {"slug": "Not A Slug"},
         {"difficulty": "impossible"},
+        {"tags": ["Has Capitals"]},
+        {"tags": ["a", "b", "c", "d", "e", "f"]},
         {"time_limit_ms": 0},
         {"memory_limit_mb": 100_000},
         {"tittle": "typo"},

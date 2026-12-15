@@ -12,7 +12,9 @@ from app.api import (
     contests,
     health,
     problems,
+    runs,
     submissions,
+    users,
 )
 from app.body_limit import BodyLimitMiddleware
 from app.config import get_settings
@@ -32,7 +34,9 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(problems.router)
     app.include_router(submissions.router)
+    app.include_router(runs.router)
     app.include_router(contests.router)
+    app.include_router(users.router)
     app.include_router(admin_problems.router)
     app.include_router(admin_test_cases.router)
     app.include_router(admin_contests.router)

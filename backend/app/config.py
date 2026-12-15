@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 12 * 60
 
     submissions_per_minute: int = 10  # per user
+    runs_per_minute: int = 20  # per user
     logins_per_minute: int = 10  # per account name
 
     # How long a readiness check waits for Postgres/Redis before calling them down.

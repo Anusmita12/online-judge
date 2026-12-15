@@ -121,3 +121,12 @@ def test_admin_guard_and_promotion(client, db):
 
 def test_make_admin_unknown_email(db):
     assert make_admin(db, "nobody@example.com") is False
+
+
+def test_a_bad_token_does_not_lock_anyone_out_of_public_pages(client):
+    gone = create_access_token(999_999, get_settings())
+    for token in ("garbage", gone):
+        for path in ("/problems", "/contests"):
+            response = client.get(path, headers={"Authorization": f"Bearer {token}"})
+            assert response.status_code == 200, (path, token)
+        assert me(client, token).status_code == 401

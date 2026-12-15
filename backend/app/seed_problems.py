@@ -23,6 +23,7 @@ class Seed:
     slug: str
     title: str
     difficulty: Difficulty
+    tags: tuple[str, ...]
     statement: str
     solve: Callable[[str], str]
     samples: tuple[str, ...]
@@ -355,6 +356,7 @@ SEEDS = [
         slug="the-busiest-moment",
         title="The Busiest Moment",
         difficulty=Difficulty.EASY,
+        tags=("simulation",),
         statement="""A bus starts its route empty. At each stop some people get off, and then some people get on.
 
 What is the largest number of people on the bus at any moment between stops?
@@ -381,6 +383,7 @@ Print one integer: the largest number of people on the bus.
         slug="the-missing-page",
         title="The Missing Page",
         difficulty=Difficulty.EASY,
+        tags=("maths",),
         statement="""An old notebook had `n` pages, numbered from `1` to `n`. It fell apart, and one page is gone. The others were picked up in no particular order.
 
 Which page is missing?
@@ -405,6 +408,7 @@ Print the number of the missing page.
         slug="warm-spell",
         title="Warm Spell",
         difficulty=Difficulty.EASY,
+        tags=("arrays",),
         statement="""A weather station records one temperature per day. A *warm spell* is a run of days in a row where each day is strictly warmer than the day before it. A single day counts as a spell of length 1.
 
 How long is the longest warm spell?
@@ -430,6 +434,7 @@ Print the length of the longest warm spell.
         slug="boxes-in-boxes",
         title="Boxes in Boxes",
         difficulty=Difficulty.MEDIUM,
+        tags=("stack",),
         statement="""A packing robot writes down what it does. It has three kinds of boxes, and writes `(`, `[` or `{` when it opens one, and `)`, `]` or `}` when it closes one.
 
 Boxes go inside each other, so the robot may only close the box it opened most recently among those that are still open. The closing sign must be of the same kind.
@@ -454,6 +459,7 @@ One line with the notes: between `1` and `100000` characters, each one of `()[]{
         slug="coffee-budget",
         title="Coffee Budget",
         difficulty=Difficulty.MEDIUM,
+        tags=("two pointers", "arrays"),
         statement="""Mira knows what a coffee will cost on each of the next `n` days. She wants to pick some days in a row and buy a coffee on every one of them, without spending more than `b` in total.
 
 What is the largest number of days she can pick?
@@ -480,6 +486,7 @@ Print the largest number of days in a row. Print `0` if she can't afford a coffe
         slug="enough-rooms",
         title="Enough Rooms",
         difficulty=Difficulty.MEDIUM,
+        tags=("sorting",),
         statement="""A school has received `n` room bookings for one day. Each booking has a start and an end time, and needs a room of its own for that time. A room can be used again at once: if one booking ends at the moment another starts, they can share a room.
 
 What is the smallest number of rooms that is enough for all bookings?
@@ -505,6 +512,7 @@ Print the smallest number of rooms.
         slug="island-survey",
         title="Island Survey",
         difficulty=Difficulty.MEDIUM,
+        tags=("graphs", "grids"),
         statement="""A satellite photo of the sea is divided into squares. Each square is land (`#`) or water (`.`). Land squares that share a side belong to the same island. Touching only at a corner doesn't count.
 
 Count the islands, and find the size of the largest one.
@@ -530,6 +538,7 @@ Print two integers: the number of islands, and the number of squares in the larg
         slug="one-free-road",
         title="One Free Road",
         difficulty=Difficulty.HARD,
+        tags=("graphs", "shortest paths"),
         statement="""A country has `n` towns and `m` roads. Every road connects two towns, can be used in both directions, and has a toll that must be paid each time.
 
 You want to travel from town `1` to town `n`. You also have one voucher: it lets you use one road, once, without paying its toll.
@@ -560,6 +569,7 @@ Print the least total toll, or `-1` if town `n` can't be reached.
         slug="festival-plan",
         title="Festival Plan",
         difficulty=Difficulty.HARD,
+        tags=("dynamic programming", "binary search"),
         statement="""A music festival has `n` shows. For each one you know when it starts, when it ends, and how much joy it would bring you.
 
 You can only be at one show at a time, and you always stay from the start to the end. You can go from one show straight to another that starts at the moment the first one ends.
@@ -589,6 +599,7 @@ Print the largest possible total joy.
         slug="class-photo",
         title="Class Photo",
         difficulty=Difficulty.HARD,
+        tags=("sorting", "divide and conquer"),
         statement="""For a class photo, `n` students stand in a row. The photographer wants them ordered by height, shortest first. In one step, two students standing next to each other can swap places.
 
 What is the smallest number of steps that puts the row in order? Students of the same height can stand in any order among themselves.
@@ -626,17 +637,20 @@ def all_tests(seed: Seed) -> Iterator[TestCaseCreate]:
 
 def add_seed_problems(db: Session) -> list[str]:
     """Adds the problems that aren't there yet, already published. Returns their titles.
-    Running it again changes nothing, so problems edited since are safe."""
-    existing = set(db.scalars(select(Problem.slug)))
+    Running it again leaves existing problems alone, so edits are safe. The one exception:
+    missing tags are filled in, for problems loaded before tags existed."""
+    existing = {problem.slug: problem for problem in db.scalars(select(Problem))}
     added = []
     for seed in SEEDS:
-        if seed.slug in existing:
+        if problem := existing.get(seed.slug):
+            problem.tags = problem.tags or list(seed.tags)
             continue
         problem = Problem(
             slug=seed.slug,
             title=seed.title,
             statement=seed.statement,
             difficulty=seed.difficulty,
+            tags=list(seed.tags),
             time_limit_ms=seed.time_limit_ms,
             memory_limit_mb=seed.memory_limit_mb,
             is_published=True,

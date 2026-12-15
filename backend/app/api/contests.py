@@ -154,7 +154,7 @@ def get_contest_problem(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Join the contest; its problems appear when it starts"
         )
-    return problem_detail(db, find_contest_problem(db, contest_id, slug))
+    return {**problem_detail(db, find_contest_problem(db, contest_id, slug)), "tags": []}
 
 
 @router.post(

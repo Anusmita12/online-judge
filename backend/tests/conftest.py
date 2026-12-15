@@ -23,6 +23,7 @@ from app.job_queue import JobQueue, get_queue
 from app.main import create_app
 from app.models import User, UserRole
 from app.rate_limit import RateLimiter, get_rate_limiter
+from app.runs import RunStore, get_run_store
 from app.security import create_access_token
 
 TEST_DB = "judge_test"
@@ -80,10 +81,21 @@ def limiter() -> Iterator[RateLimiter]:
 
 
 @pytest.fixture
-def client(db: Session, queue: JobQueue, limiter: RateLimiter) -> TestClient:
+def run_store() -> Iterator[RunStore]:
+    with Redis.from_url(get_settings().redis_url) as redis:
+        yield RunStore(redis, name="test-run")
+        for key in redis.scan_iter("test-run:*"):
+            redis.delete(key)
+
+
+@pytest.fixture
+def client(
+    db: Session, queue: JobQueue, limiter: RateLimiter, run_store: RunStore
+) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_queue] = lambda: queue
+    app.dependency_overrides[get_run_store] = lambda: run_store
     app.dependency_overrides[get_rate_limiter] = lambda: limiter
     return TestClient(app)
 

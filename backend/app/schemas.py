@@ -2,6 +2,7 @@
 (password_hash above all) can never leak into a response by accident."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated
 
 from pydantic import (
@@ -16,6 +17,7 @@ from pydantic import (
 )
 
 from app.models import Difficulty, Language, SubmissionStatus, Verdict
+from app.runs import RunResult
 
 
 class SignupRequest(BaseModel):
@@ -42,9 +44,23 @@ class TokenOut(BaseModel):
 
 # --- Problems ---
 
+
+class Progress(StrEnum):
+    SOLVED = "solved"
+    TRIED = "tried"
+
+
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Slug = Annotated[str, Field(max_length=120, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
 Statement = Annotated[str, Field(min_length=1, max_length=50_000)]
+Tag = Annotated[str, StringConstraints(max_length=30, pattern=r"^[a-z0-9]+( [a-z0-9]+)*$")]
+
+
+def without_repeats(tags: list[str]) -> list[str]:
+    return list(dict.fromkeys(tags))
+
+
+Tags = Annotated[list[Tag], Field(max_length=5), AfterValidator(without_repeats)]
 # Upper bounds stop one badly configured problem from tying up the judge.
 TimeLimitMs = Annotated[int, Field(ge=100, le=10_000)]
 MemoryLimitMb = Annotated[int, Field(ge=16, le=512)]
@@ -60,6 +76,7 @@ class ProblemCreate(BaseModel):
     slug: Slug | None = None  # made from the title if left out
     statement: Statement
     difficulty: Difficulty
+    tags: Tags = []
     time_limit_ms: TimeLimitMs = 2000
     memory_limit_mb: MemoryLimitMb = 256
 
@@ -84,19 +101,31 @@ class ProblemUpdate(PatchModel):
     title: Title | None = None
     statement: Statement | None = None
     difficulty: Difficulty | None = None
+    tags: Tags | None = None
     time_limit_ms: TimeLimitMs | None = None
     memory_limit_mb: MemoryLimitMb | None = None
     is_published: bool | None = None
 
 
 class ProblemSummary(BaseModel):
-    """A row in the public list. No statement, which can be long."""
+    """The least needed to name a problem and link to it."""
 
     model_config = ConfigDict(from_attributes=True)
 
     slug: str
     title: str
     difficulty: Difficulty
+
+
+class ProblemListItem(ProblemSummary):
+    """A row in the public list. No statement, which can be long."""
+
+    tags: list[str]
+    # How many judged submissions there were, and how many were accepted.
+    submissions: int
+    accepted: int
+    # For the person asking: "solved", "tried", or None (also when not logged in).
+    progress: Progress | None
 
 
 class SampleOut(BaseModel):
@@ -111,10 +140,12 @@ class ProblemDetail(ProblemSummary):
     time_limit_ms: int
     memory_limit_mb: int
     samples: list[SampleOut]
+    tags: list[str]  # always empty in a contest, where they would be a hint
 
 
 class ProblemAdminOut(ProblemSummary):
     id: int
+    tags: list[str]
     statement: str
     time_limit_ms: int
     memory_limit_mb: int
@@ -124,7 +155,7 @@ class ProblemAdminOut(ProblemSummary):
 
 
 class ProblemPage(BaseModel):
-    items: list[ProblemSummary]
+    items: list[ProblemListItem]
     total: int
 
 
@@ -191,12 +222,15 @@ class TestCaseSummary(BaseModel):
 # --- Submissions ---
 
 
+# About 64 KB, the same order as Codeforces. \S means it can't be blank.
+Code = Annotated[str, Field(max_length=65_536, pattern=r"\S")]
+
+
 class SubmissionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     language: Language
-    # About 64 KB, the same order as Codeforces. \S means it can't be blank.
-    code: str = Field(max_length=65_536, pattern=r"\S")
+    code: Code
 
 
 class SubmissionSummary(BaseModel):
@@ -324,3 +358,48 @@ class StandingsOut(BaseModel):
     labels: list[str]
     rows: list[StandingsRow]
     is_final: bool
+
+
+# --- Profiles ---
+
+
+class DifficultyCount(BaseModel):
+    difficulty: Difficulty
+    solved: int
+    total: int
+
+
+class SolvedProblem(ProblemSummary):
+    solved_at: datetime
+
+
+class ProfileOut(BaseModel):
+    """Public, so nothing private: no email address."""
+
+    username: str
+    joined_at: datetime
+    submissions: int
+    contests: int
+    by_difficulty: list[DifficultyCount]
+    solved: list[SolvedProblem]  # latest first
+
+
+# --- Trial runs ---
+
+
+class RunCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    language: Language
+    code: Code
+    # Left out: run all samples. Short, because it is typed by hand.
+    input: Annotated[str, Field(max_length=20_000), AfterValidator(use_unix_newlines)] | None = None
+
+
+class RunStarted(BaseModel):
+    id: str
+
+
+class RunOut(BaseModel):
+    id: str
+    result: RunResult | None  # None while it is waiting or running

@@ -45,8 +45,10 @@ def get_optional_user(
     db: DbSession,
     settings: AppSettings,
 ) -> User | None:
-    """For pages that anyone can open, but that show more to someone logged in."""
-    return get_current_user(token, db, settings) if token else None
+    """For pages that anyone can open, but that show more to someone logged in. An expired or
+    invalid token counts as not logged in: it must not lock anyone out of a public page."""
+    user_id = read_access_token(token, settings) if token else None
+    return db.get(User, user_id) if user_id is not None else None
 
 
 OptionalUser = Annotated[User | None, Depends(get_optional_user)]

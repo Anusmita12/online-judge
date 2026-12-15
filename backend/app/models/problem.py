@@ -2,6 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import CheckConstraint, DateTime, String, Text, false, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -27,6 +28,9 @@ class Problem(Base):
     title: Mapped[str] = mapped_column(String(120))
     statement: Mapped[str] = mapped_column(Text)  # Markdown
     difficulty: Mapped[str] = mapped_column(String(10))
+    # A Postgres array: tags are short labels with no data of their own, so a separate table
+    # and a join would add nothing.
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String(30)), default=list, server_default="{}")
     # Limits belong to the problem: a hard graph problem needs more time than a sum.
     time_limit_ms: Mapped[int]
     memory_limit_mb: Mapped[int]

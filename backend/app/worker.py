@@ -17,10 +17,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import get_settings
 from app.db import new_session
 from app.job_queue import JobQueue
-from app.judge.judge import JudgeTest, Outcome, judge
+from app.judge.judge import CompileError, JudgeTest, Outcome, judge, try_out
 from app.judge.sandbox import docker_is_up
 from app.models import Language, Problem, Submission, SubmissionStatus, TestCase, Verdict
 from app.recovery import Heartbeat, sweep_until
+from app.runs import RunCase, RunJob, RunResult, RunStore
 
 logger = logging.getLogger("worker")
 
@@ -154,15 +155,68 @@ class Worker:
             logger.warning("Docker isn't responding; waiting for it")
 
 
+MAX_SHOWN_CHARS = 10_000
+
+
+def shorten(text: str) -> str:
+    return text if len(text) <= MAX_SHOWN_CHARS else text[:MAX_SHOWN_CHARS] + "\n… (shortened)"
+
+
+def do_trial_run(job: RunJob) -> RunResult:
+    try:
+        results = try_out(
+            job.code, job.language, job.time_limit_ms, job.memory_limit_mb, job.inputs,
+            job.expected,
+        )  # fmt: skip
+    except CompileError as error:
+        return RunResult(compile_error=str(error))
+    except Exception:
+        logger.exception("Trial run failed")
+        return RunResult(failed=True)
+    return RunResult(
+        cases=[
+            RunCase(
+                input=shorten(text),
+                output=shorten(run.stdout.decode(errors="replace")),
+                expected=shorten(job.expected[index]) if job.expected else None,
+                verdict=verdict,
+                error="The program printed too much output"
+                if run.too_much_output
+                else shorten(run.stderr),
+                runtime_ms=run.cpu_ms,
+                memory_kb=run.memory_kb,
+            )
+            for index, (text, (run, verdict)) in enumerate(zip(job.inputs, results, strict=True))
+        ]
+    )
+
+
+def serve_trial_runs(stopping: threading.Event, store: RunStore) -> None:
+    """Runs in its own thread next to the judging, so a quick try never waits behind it."""
+    while not stopping.is_set():
+        try:
+            claimed = store.claim(CLAIM_WAIT_SECONDS)
+            if claimed:
+                run_id, job = claimed
+                store.finish(run_id, do_trial_run(job))
+        except RedisError as error:
+            logger.warning("Trial runs lost the connection, trying again: %s", error)
+            stopping.wait(RETRY_SECONDS)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     # No socket timeout here: waiting for a job is this client's normal state.
-    queue = JobQueue(Redis.from_url(get_settings().redis_url, socket_timeout=None))
+    redis = Redis.from_url(get_settings().redis_url, socket_timeout=None)
+    queue = JobQueue(redis)
     worker = Worker(queue)
     signal.signal(signal.SIGINT, worker.stop)
     signal.signal(signal.SIGTERM, worker.stop)
     threading.Thread(target=sweep_until, args=(worker.stopping, queue), daemon=True).start()
+    trial_runs = threading.Thread(target=serve_trial_runs, args=(worker.stopping, RunStore(redis)))
+    trial_runs.start()
     worker.run()
+    trial_runs.join()
 
 
 if __name__ == "__main__":

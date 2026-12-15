@@ -13,11 +13,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from redis import Redis
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
+from app.job_queue import JobQueue, get_queue
 from app.main import create_app
 from app.models import User, UserRole
 from app.security import create_access_token
@@ -59,9 +61,20 @@ def db(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(db: Session) -> TestClient:
+def queue() -> Iterator[JobQueue]:
+    """A real Redis queue under its own name, so tests never touch real jobs."""
+    with Redis.from_url(get_settings().redis_url) as redis:
+        test_queue = JobQueue(redis, name="test-judge")
+        redis.delete(test_queue.pending, test_queue.processing)
+        yield test_queue
+        redis.delete(test_queue.pending, test_queue.processing)
+
+
+@pytest.fixture
+def client(db: Session, queue: JobQueue) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_queue] = lambda: queue
     return TestClient(app)
 
 

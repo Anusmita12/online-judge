@@ -1,0 +1,82 @@
+"""Admin problem routes, including drafts.
+
+The admin check is on the router, so it covers every route here, including ones added later.
+"""
+
+import re
+import unicodedata
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.deps import DbSession, require_admin
+from app.api.problems import Limit, Offset
+from app.models import Problem
+from app.schemas import ProblemAdminOut, ProblemAdminPage, ProblemCreate, ProblemUpdate
+
+router = APIRouter(
+    prefix="/admin/problems", tags=["admin: problems"], dependencies=[Depends(require_admin)]
+)
+
+
+def slugify(title: str) -> str:
+    """Turn "Two Sum II!" into "two-sum-ii". Empty if the title has no Latin letters or digits."""
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")
+
+
+def find_problem(db: Session, problem_id: int) -> Problem:
+    problem = db.get(Problem, problem_id)
+    if problem is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
+    return problem
+
+
+@router.get("", response_model=ProblemAdminPage)
+def list_all_problems(db: DbSession, limit: Limit = 20, offset: Offset = 0) -> dict[str, object]:
+    total = db.scalar(select(func.count()).select_from(Problem))
+    items = db.scalars(select(Problem).order_by(Problem.id).limit(limit).offset(offset)).all()
+    return {"items": items, "total": total}
+
+
+@router.post("", response_model=ProblemAdminOut, status_code=status.HTTP_201_CREATED)
+def create_problem(body: ProblemCreate, db: DbSession) -> Problem:
+    slug = body.slug or slugify(body.title)
+    if not slug:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Can't make a slug from this title; please provide one",
+        )
+    problem = Problem(**body.model_dump(exclude={"slug"}), slug=slug)
+    db.add(problem)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Slug '{slug}' is already taken"
+        ) from error
+    return problem
+
+
+@router.get("/{problem_id}", response_model=ProblemAdminOut)
+def get_any_problem(problem_id: int, db: DbSession) -> Problem:
+    return find_problem(db, problem_id)
+
+
+@router.patch("/{problem_id}", response_model=ProblemAdminOut)
+def update_problem(problem_id: int, body: ProblemUpdate, db: DbSession) -> Problem:
+    problem = find_problem(db, problem_id)
+    # exclude_unset keeps only the fields that were actually in the request.
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(problem, field, value)
+    db.commit()
+    return problem
+
+
+@router.delete("/{problem_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_problem(problem_id: int, db: DbSession) -> None:
+    db.delete(find_problem(db, problem_id))
+    db.commit()

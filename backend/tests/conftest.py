@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.main import create_app
+from app.models import User, UserRole
+from app.security import create_access_token
 
 TEST_DB = "judge_test"
 
@@ -61,3 +63,20 @@ def client(db: Session) -> TestClient:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db
     return TestClient(app)
+
+
+def auth_headers(db: Session, name: str, role: UserRole) -> dict[str, str]:
+    user = User(username=name, email=f"{name}@example.com", password_hash="unused", role=role)
+    db.add(user)
+    db.commit()
+    return {"Authorization": f"Bearer {create_access_token(user.id, get_settings())}"}
+
+
+@pytest.fixture
+def user_headers(db: Session) -> dict[str, str]:
+    return auth_headers(db, "regular", UserRole.USER)
+
+
+@pytest.fixture
+def admin_headers(db: Session) -> dict[str, str]:
+    return auth_headers(db, "boss", UserRole.ADMIN)

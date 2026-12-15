@@ -1,9 +1,17 @@
 """FastAPI entry point. Run with: uv run uvicorn app.main:app --reload"""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
-from app.api import auth, health
+from app.api import admin_problems, auth, health, problems
 from app.config import get_settings
+
+
+def invalid_data(request: Request, error: DataError) -> JSONResponse:
+    """Postgres can't store some values that Python accepts, such as a NUL character or a
+    huge number. That is bad input (422), not a server fault (500)."""
+    return JSONResponse({"detail": "Request contains a value that can't be stored"}, 422)
 
 
 def create_app() -> FastAPI:
@@ -11,6 +19,9 @@ def create_app() -> FastAPI:
     app = FastAPI(title=get_settings().app_name)
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(problems.router)
+    app.include_router(admin_problems.router)
+    app.add_exception_handler(DataError, invalid_data)
     return app
 
 

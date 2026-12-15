@@ -1,5 +1,5 @@
 # One-command local dev. Run `make help` to see targets.
-.PHONY: help setup dev infra infra-down migrate api test make-admin
+.PHONY: help setup dev infra infra-down migrate images api worker test make-admin
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -18,12 +18,21 @@ infra-down: ## Stop Postgres + Redis (data is kept in Docker volumes)
 migrate: ## Apply database migrations
 	cd backend && uv run alembic upgrade head
 
+images: ## Build the sandbox images (slow the first time only)
+	docker build -q --target python -t judge-python sandbox
+	docker build -q --target cpp -t judge-cpp sandbox
+	docker build -q --target java -t judge-java sandbox
+
 api: ## Run the FastAPI server with hot reload on :8000
 	cd backend && uv run uvicorn app.main:app --reload --port 8000
 
-dev: setup infra migrate api ## Start everything
+worker: ## Run one judging worker (start more in other terminals to judge in parallel)
+	cd backend && uv run python -m app.worker
 
-test: infra ## Run backend tests (uses a separate judge_test database)
+dev: setup infra migrate images ## Start everything
+	@$(MAKE) -j2 api worker
+
+test: infra images ## Run backend tests (uses a separate judge_test database)
 	cd backend && uv run pytest -q
 
 make-admin: ## Promote an existing user: make make-admin EMAIL=you@example.com

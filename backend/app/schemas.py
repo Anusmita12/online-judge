@@ -215,6 +215,8 @@ class SubmissionSummary(BaseModel):
 
 class SubmissionDetail(SubmissionSummary):
     code: str
+    failed_test: int | None
+    message: str | None
 
 
 class SubmissionPage(BaseModel):

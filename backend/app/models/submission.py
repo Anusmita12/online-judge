@@ -59,6 +59,8 @@ class Submission(Base):
     verdict: Mapped[str | None] = mapped_column(String(30))
     runtime_ms: Mapped[int | None]
     memory_kb: Mapped[int | None]
+    failed_test: Mapped[int | None]  # first test that failed, counted from 1
+    message: Mapped[str | None] = mapped_column(Text)  # compiler output or stack trace
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -7,8 +7,8 @@ designed that way, how it works, and how to check it.
 |------|------|--------|
 | 1 | Project skeleton, docker-compose, health endpoint | Done |
 | 2 | Auth: signup, login, JWT, roles | Done |
-| 3 | Problems: admin CRUD, list and detail | Next |
-| 4 | Test cases (sample and hidden) | |
+| 3 | Problems: admin CRUD, list and detail | Done |
+| 4 | Test cases (sample and hidden) | Next |
 | 5 | Submission endpoint and queue | |
 | 6 | Worker and sandbox judging | |
 | 7 | Frontend | |
@@ -159,3 +159,94 @@ GET  /auth/me      Bearer token → check signature and expiry → load user →
   or a token version on the user that is checked on each request.
 - *Why is a uniqueness check in application code not enough?* Two requests can both check
   before either one inserts. Only the database can enforce it.
+
+---
+
+## Step 3: Problems
+
+**Goal:** admins can create, edit, publish and delete problems; everyone can browse and
+read the published ones.
+
+### New concept: access control by router
+
+A router is a group of routes. The admin check is attached to the whole `/admin/problems`
+group instead of to each function, so a route added later is protected by default. This is
+the "secure by default" idea: forgetting something should leave a door locked, not open.
+
+### Routes
+
+| Route | Who | What |
+|-------|-----|------|
+| `GET /problems` | Anyone | Published problems, with `difficulty`, `search`, `limit`, `offset` |
+| `GET /problems/{slug}` | Anyone | One published problem |
+| `GET /admin/problems` | Admin | All problems, including drafts |
+| `POST /admin/problems` | Admin | Create (as a draft unless told otherwise) |
+| `GET /admin/problems/{id}` | Admin | One problem, including drafts |
+| `PATCH /admin/problems/{id}` | Admin | Change only the fields sent |
+| `DELETE /admin/problems/{id}` | Admin | Delete |
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| `is_published` flag (added to the original data model) | A problem needs test cases before users see it, and contest problems must stay secret | Visible as soon as it is created |
+| A draft returns 404 to the public, not 403 | 403 would confirm that a secret problem exists | 403 |
+| Public address is a `slug` that never changes | Readable, and links survive a title change | Numeric id: simpler, but unfriendly |
+| Time and memory limits stored per problem, with upper bounds | Problems differ, and one bad value can't tie up the judge | One global limit |
+| PATCH for edits | Send only what changed | PUT: must resend everything, so it is easy to wipe a field |
+| `limit`/`offset` pages | Simple, and fine for thousands of problems | Cursor pages: faster for very deep pages, more complex |
+| Separate public and admin response shapes | Internal fields can't leak into public pages | One shape with fields hidden by condition |
+
+### Files
+
+- `app/models/problem.py`: the `Problem` table. The database also checks difficulty and
+  positive limits, as a second line of defence behind the API's validation.
+- `migrations/versions/0002_create_problems.py`: creates the table.
+- `app/schemas.py`: `ProblemCreate`, `ProblemUpdate` and the response shapes. Unknown
+  fields are rejected, so a typo is an error instead of being ignored.
+- `app/api/problems.py`: public routes. Every query filters on `is_published`.
+- `app/api/admin_problems.py`: admin routes. `slugify()` makes an address from the title;
+  `find_problem()` returns the problem or a 404.
+- `app/main.py`: `invalid_data()` turns values Postgres can't store into a 422 instead of
+  a 500.
+
+### Details worth knowing
+
+- Pages need a fixed `ORDER BY`. Without one, Postgres may return rows in any order, so
+  pages could repeat or skip problems.
+- `%` and `_` are wildcards in SQL `LIKE`. Search escapes them, so searching "100%" finds
+  exactly that.
+- One test reads the route list from the app itself and checks that every `/admin` route
+  returns 401 to visitors and 403 to normal users. New admin routes are covered too.
+
+### Known limits
+
+- Search scans every title. That is fine for thousands of problems; beyond that, a trigram
+  index would help.
+- If two admins edit the same field at once, the last save wins.
+- The statement is stored as raw Markdown. The frontend must render it safely (step 7).
+
+### How it was checked
+
+- 47 automated tests in total, 26 of them new.
+- On the running server: a normal user was refused (403); an admin created a draft, which
+  the public couldn't see (404); after publishing it appeared; after deleting it was gone.
+
+### Try it
+
+1. `make dev`, then open http://localhost:8000/docs and click **Authorize** as an admin
+2. `POST /admin/problems` with a title, statement and difficulty
+3. `GET /problems`: it isn't listed, because it is a draft
+4. `PATCH /admin/problems/{id}` with `{"is_published": true}`
+5. `GET /problems`: now it is
+
+### Interview questions
+
+- *How do you make sure no admin route is left unprotected?* The check is on the router,
+  and a test goes through every admin route in the app.
+- *What is the difference between PUT and PATCH?* PUT replaces the whole resource; PATCH
+  changes part of it.
+- *Why validate in both the API and the database?* The API gives helpful errors. The
+  database protects the data from bugs, scripts and manual edits.
+- *What is wrong with offset pages?* Postgres still reads all the skipped rows, and rows
+  added or removed between requests can shift the pages.

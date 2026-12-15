@@ -163,13 +163,12 @@ class Sandbox:
             thread.start()
         try:
             process.wait(timeout=wall_ms / 1000 + REPORT_GRACE_SECONDS)
-        except subprocess.TimeoutExpired:
-            # Backstop: the program has choked even the supervisor. Kill the container from
-            # outside. If Docker manages that, Docker is healthy and the program is to blame;
-            # if not, this raises SandboxError.
+        except subprocess.TimeoutExpired as error:
+            # Backstop: no report at all. Either the program has choked even the supervisor, or
+            # Docker is slow on a busy machine. Without a measurement there is no telling, so
+            # this never counts against the program.
             process.kill()
-            docker("kill", self.name)
-            return RunResult(timed_out=True, exit_code=137)
+            raise SandboxError("no report from the supervisor in time") from error
         finally:
             process.wait()
             for thread in threads:

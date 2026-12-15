@@ -7,7 +7,7 @@ import pytest
 
 from app.judge import sandbox as sandbox_module
 from app.judge.judge import JudgeTest, judge
-from app.judge.sandbox import LABEL, Sandbox, SandboxError
+from app.judge.sandbox import LABEL, RunResult, Sandbox, SandboxError
 from app.models import Language, Verdict
 
 SUM = [JudgeTest("1 2\n", "3\n", True), JudgeTest("5 6\n", "11\n", False)]
@@ -138,13 +138,34 @@ def test_fork_bomb_is_contained(language, code):
     assert time.monotonic() - started < 15
 
 
-def test_backstop_kills_the_container_if_the_supervisor_never_reports(monkeypatch):
+def test_no_report_is_never_blamed_on_the_program(monkeypatch):
     # Give up after 1 second, while the supervisor still allows 3.
     monkeypatch.setattr(sandbox_module, "REPORT_GRACE_SECONDS", -2)
-    started = time.monotonic()
-    outcome = run("import time; time.sleep(600)")
-    assert outcome.verdict == Verdict.TIME_LIMIT_EXCEEDED
-    assert time.monotonic() - started < 10
+    with pytest.raises(SandboxError):
+        run("import time; time.sleep(600)")
+
+
+def starved_once(monkeypatch, cpu_ms):
+    """The first run of the program times out after using this much CPU; later ones are real."""
+    real, timed_out = Sandbox.run, []
+
+    def fake(self, command, **options):
+        if "py_compile" not in command and not timed_out:
+            timed_out.append(True)
+            return RunResult(timed_out=True, exit_code=137, cpu_ms=cpu_ms)
+        return real(self, command, **options)
+
+    monkeypatch.setattr(Sandbox, "run", fake)
+
+
+def test_a_program_starved_by_a_busy_machine_gets_a_second_try(monkeypatch):
+    starved_once(monkeypatch, cpu_ms=3)
+    assert run(PROGRAMS["python"]["accepted"]).verdict == Verdict.ACCEPTED
+
+
+def test_a_program_that_used_up_its_cpu_time_does_not(monkeypatch):
+    starved_once(monkeypatch, cpu_ms=1001)
+    assert run(PROGRAMS["python"]["accepted"]).verdict == Verdict.TIME_LIMIT_EXCEEDED
 
 
 def test_endless_output_is_stopped():

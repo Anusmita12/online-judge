@@ -1,6 +1,7 @@
-"""Judges one submission: compile, then run the tests until one fails."""
+"""Runs a program on several inputs: either to judge a submission, or for a trial run."""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from app.judge.languages import LANGUAGES
@@ -30,10 +31,51 @@ class Outcome:
     message: str | None = None
 
 
+class CompileError(Exception):
+    """The user's code doesn't compile. The text is the compiler's, meant for the user."""
+
+
 def wall_limit(cpu_ms: int) -> int:
     """CPU time is the real limit. This one catches programs that sleep or wait forever, and
     is generous so that a busy machine doesn't fail a correct program."""
     return 2 * cpu_ms + 1000
+
+
+@contextmanager
+def compiled(
+    code: str, language: Language, time_limit_ms: int, memory_limit_mb: int, run_count: int
+) -> Iterator[Callable[[str], RunResult]]:
+    """Compile in a fresh sandbox, and give back a function that runs the program on an input.
+    Raises CompileError."""
+    spec = LANGUAGES[language]
+    wall_ms = wall_limit(time_limit_ms)
+    lifetime = 120 + (COMPILE_WALL_MS + run_count * (wall_ms + 1000)) // 1000
+
+    with Sandbox(spec.image, COMPILE_MEMORY_MB, lifetime) as sandbox:
+        sandbox.write_file(spec.source_file, code)
+        result = sandbox.run(spec.compile, cpu_ms=COMPILE_CPU_MS, wall_ms=COMPILE_WALL_MS)
+        if result.exit_code != 0 or result.too_much_output:
+            raise CompileError(compile_message(result))
+
+        # Compilers need more memory than programs do. From here on, the problem's limit holds.
+        sandbox.set_memory(memory_limit_mb + spec.extra_memory_mb)
+        command = tuple(part.format(memory_mb=memory_limit_mb) for part in spec.run)
+
+        def run_on(text: str) -> RunResult:
+            def run() -> RunResult:
+                return sandbox.run(
+                    command, stdin=text.encode(), cpu_ms=time_limit_ms, wall_ms=wall_ms
+                )
+
+            result = run()
+            if result.timed_out and result.cpu_ms < time_limit_ms:
+                # The clock ran out, but the CPU limit didn't. Usually the program was sleeping
+                # or waiting for input, but a busy machine looks the same. A second try tells
+                # them apart.
+                result = run()
+            return result
+
+        yield run_on
 
 
 def judge(
@@ -44,44 +86,50 @@ def judge(
     tests: Iterable[JudgeTest],
     test_count: int,
 ) -> Outcome:
+    """Judge a submission: run the tests until one fails."""
     spec = LANGUAGES[language]
-    test_wall_ms = wall_limit(time_limit_ms)
-    lifetime = 120 + (COMPILE_WALL_MS + test_count * (test_wall_ms + 1000)) // 1000
-
-    with Sandbox(spec.image, COMPILE_MEMORY_MB, lifetime) as sandbox:
-        sandbox.write_file(spec.source_file, code)
-        compiled = sandbox.run(spec.compile, cpu_ms=COMPILE_CPU_MS, wall_ms=COMPILE_WALL_MS)
-        if compiled.exit_code != 0 or compiled.too_much_output:
-            return Outcome(Verdict.COMPILATION_ERROR, message=compile_message(compiled))
-
-        # Compilers need more memory than programs do. From here on, the problem's limit holds.
-        sandbox.set_memory(memory_limit_mb + spec.extra_memory_mb)
-        command = tuple(part.format(memory_mb=memory_limit_mb) for part in spec.run)
-
-        runtime_ms = memory_kb = 0
-        for number, test in enumerate(tests, start=1):
-            run = sandbox.run(
-                command, stdin=test.input.encode(), cpu_ms=time_limit_ms, wall_ms=test_wall_ms
-            )
-            runtime_ms = max(runtime_ms, run.cpu_ms)
-            memory_kb = max(memory_kb, run.memory_kb)
-            verdict = decide(
-                run, test.expected_output.encode(), spec, time_limit_ms, memory_limit_mb
-            )
-            if verdict != Verdict.ACCEPTED:
-                return Outcome(
-                    verdict, runtime_ms, memory_kb, number, run_message(run, verdict, test)
-                )
+    runtime_ms = memory_kb = 0
+    try:
+        with compiled(code, language, time_limit_ms, memory_limit_mb, test_count) as run_on:
+            for number, test in enumerate(tests, start=1):
+                run = run_on(test.input)
+                runtime_ms = max(runtime_ms, run.cpu_ms)
+                memory_kb = max(memory_kb, run.memory_kb)
+                expected = test.expected_output.encode()
+                verdict = decide(run, expected, spec, time_limit_ms, memory_limit_mb)
+                if verdict != Verdict.ACCEPTED:
+                    message = run_message(run, verdict, test)
+                    return Outcome(verdict, runtime_ms, memory_kb, number, message)
+    except CompileError as error:
+        return Outcome(Verdict.COMPILATION_ERROR, message=str(error))
     return Outcome(Verdict.ACCEPTED, runtime_ms, memory_kb)
 
 
-def compile_message(compiled: RunResult) -> str:
-    if compiled.timed_out:
+def try_out(
+    code: str, language: Language, time_limit_ms: int, memory_limit_mb: int, inputs: list[str],
+    expected: list[str] | None,
+) -> list[tuple[RunResult, Verdict]]:  # fmt: skip
+    """A trial run: every input is run, even after a failure. Raises CompileError."""
+    spec = LANGUAGES[language]
+    results = []
+    with compiled(code, language, time_limit_ms, memory_limit_mb, len(inputs)) as run_on:
+        for index, text in enumerate(inputs):
+            run = run_on(text)
+            # Own input has no right answer: comparing the output with itself always matches,
+            # so only crashes and limits are left to find.
+            answer = run.stdout if expected is None else expected[index].encode()
+            verdict = decide(run, answer, spec, time_limit_ms, memory_limit_mb)
+            results.append((run, verdict))
+    return results
+
+
+def compile_message(result: RunResult) -> str:
+    if result.timed_out:
         return "Compilation took too long"
-    if compiled.out_of_memory:
+    if result.out_of_memory:
         return "Compilation used too much memory"
     # The first compiler error is the useful one; the rest often follow from it.
-    return compiled.stderr[:MAX_MESSAGE_CHARS] or "Compilation failed"
+    return result.stderr[:MAX_MESSAGE_CHARS] or "Compilation failed"
 
 
 def run_message(run: RunResult, verdict: Verdict, test: JudgeTest) -> str | None:

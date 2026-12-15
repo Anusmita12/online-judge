@@ -128,11 +128,12 @@ def set_problems(contest_id: int, body: ContestProblems, db: DbSession) -> dict[
         )
     # Locked, so a problem's last test case can't be deleted at the same moment. Always in id
     # order, so two requests can't each hold what the other one needs (a deadlock).
-    found = set(
-        db.scalars(
-            select(Problem.id).where(Problem.id.in_(ids)).order_by(Problem.id).with_for_update()
+    found = {
+        problem.id: problem
+        for problem in db.scalars(
+            select(Problem).where(Problem.id.in_(ids)).order_by(Problem.id).with_for_update()
         )
-    )
+    }
     with_tests = set(db.scalars(select(TestCase.problem_id).where(TestCase.problem_id.in_(ids))))
     for problem_id in ids:
         if problem_id not in found:
@@ -140,7 +141,7 @@ def set_problems(contest_id: int, body: ContestProblems, db: DbSession) -> dict[
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"There is no problem {problem_id}"
             )
         if problem_id not in with_tests:
-            raise conflict(f"Problem {problem_id} has no test cases")
+            raise conflict(f"“{found[problem_id].title}” has no test cases yet")
 
     db.execute(delete(ContestProblem).where(ContestProblem.contest_id == contest_id))
     db.add_all(

@@ -5,8 +5,9 @@ The admin check is on the router, so it covers every route here, including ones 
 
 import re
 import unicodedata
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -41,9 +42,18 @@ def count_test_cases(db: Session, problem_id: int) -> int:
 
 
 @router.get("", response_model=ProblemAdminPage)
-def list_all_problems(db: DbSession, limit: Limit = 20, offset: Offset = 0) -> dict[str, object]:
-    total = db.scalar(select(func.count()).select_from(Problem))
-    items = db.scalars(select(Problem).order_by(Problem.id).limit(limit).offset(offset)).all()
+def list_all_problems(
+    db: DbSession,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Limit = 20,
+    offset: Offset = 0,
+) -> dict[str, object]:
+    """Newest first: that's usually the one being worked on."""
+    query = select(Problem)
+    if search:
+        query = query.where(Problem.title.icontains(search, autoescape=True))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    items = db.scalars(query.order_by(Problem.id.desc()).limit(limit).offset(offset)).all()
     return {"items": items, "total": total}
 
 

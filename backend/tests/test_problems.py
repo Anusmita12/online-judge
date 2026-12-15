@@ -46,6 +46,18 @@ def test_create_uses_defaults_and_starts_as_draft(create):
     assert (body["time_limit_ms"], body["memory_limit_mb"]) == (2000, 256)
 
 
+def test_admin_list_is_newest_first_and_searchable(client, create, admin_headers):
+    for title in ("Two Sum", "Graph", "Sum 100%"):
+        create(title=title)
+
+    def titles(**params):
+        response = client.get("/admin/problems", params=params, headers=admin_headers)
+        return [p["title"] for p in response.json()["items"]]
+
+    assert titles() == ["Sum 100%", "Graph", "Two Sum"]
+    assert titles(search="sum") == ["Sum 100%", "Two Sum"]
+
+
 def test_drafts_are_hidden_until_published(client, create, admin_headers):
     create()
     assert client.get("/problems").json() == {"items": [], "total": 0}

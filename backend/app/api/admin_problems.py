@@ -93,8 +93,8 @@ def delete_problem(problem_id: int, db: DbSession) -> None:
     db.delete(find_problem(db, problem_id))
     try:
         db.commit()
-    except IntegrityError as error:  # the submissions foreign key refused it
+    except IntegrityError as error:  # a foreign key refused it
         db.rollback()
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "This problem has submissions; unpublish it instead"
+            status.HTTP_409_CONFLICT, "This problem has submissions or is in a contest; unpublish it instead"
         ) from error

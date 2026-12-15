@@ -30,7 +30,7 @@ def test_every_admin_route_rejects_visitors_and_normal_users(client, user_header
     # Reads the routes from the app's own API description, so new ones are covered too.
     paths = create_app().openapi()["paths"]
     routes = [(m, p) for p, methods in paths.items() if p.startswith("/admin") for m in methods]
-    assert len(routes) >= 10
+    assert len(routes) >= 16
     for method, path in routes:
         url = re.sub(r"\{\w+\}", "1", path)
         assert client.request(method, url).status_code == 401, (method, path)

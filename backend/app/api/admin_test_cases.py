@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admin_problems import count_test_cases, find_problem
 from app.api.deps import DbSession, require_admin
-from app.models import TestCase
+from app.models import ContestProblem, TestCase
 from app.schemas import TestCaseCreate, TestCaseOut, TestCaseSummary, TestCaseUpdate
 
 router = APIRouter(
@@ -80,10 +80,13 @@ def delete_test_case(problem_id: int, test_case_id: int, db: DbSession) -> None:
     # Locked: otherwise two requests could each see two tests left, and delete both.
     problem = find_problem(db, problem_id, lock=True)
     test_case = find_test_case(db, problem_id, test_case_id)
-    if problem.is_published and count_test_cases(db, problem_id) == 1:
+    in_use = problem.is_published or db.scalar(
+        select(ContestProblem.contest_id).where(ContestProblem.problem_id == problem_id).limit(1)
+    )
+    if in_use and count_test_cases(db, problem_id) == 1:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "A published problem needs at least one test case; unpublish it first",
+            "A problem that is published or in a contest needs at least one test case",
         )
     db.delete(test_case)
     db.commit()

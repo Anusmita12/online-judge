@@ -6,6 +6,7 @@ from typing import Annotated
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     EmailStr,
@@ -205,6 +206,7 @@ class SubmissionSummary(BaseModel):
 
     id: int
     problem: ProblemSummary
+    contest_id: int | None
     language: Language
     status: SubmissionStatus
     verdict: Verdict | None
@@ -222,3 +224,103 @@ class SubmissionDetail(SubmissionSummary):
 class SubmissionPage(BaseModel):
     items: list[SubmissionSummary]
     total: int
+
+
+# --- Contests ---
+
+Description = Annotated[str, Field(max_length=10_000)]
+
+
+class ContestCreate(BaseModel):
+    """New contests are always drafts, until they have problems and are published."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Title
+    description: Description = ""
+    # "Aware": a time zone is required, so "18:00" can't mean two different moments.
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
+class ContestUpdate(PatchModel):
+    title: Title | None = None
+    description: Description | None = None
+    starts_at: AwareDatetime | None = None
+    ends_at: AwareDatetime | None = None
+    is_published: bool | None = None
+
+
+class ContestProblems(BaseModel):
+    """The contest's problems in order: the first is A, the second B, and so on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    problem_ids: list[int] = Field(min_length=1, max_length=26)
+
+
+class ContestSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+
+class ContestPage(BaseModel):
+    items: list[ContestSummary]
+    total: int
+    server_time: datetime
+
+
+class ContestProblemOut(ProblemSummary):
+    label: str
+
+
+class ContestDetail(ContestSummary):
+    description: str
+    joined: bool
+    participants: int
+    problems: list[ContestProblemOut] | None  # None while this visitor may not see them
+    # Countdowns use this, because the clock on the visitor's computer may be wrong.
+    server_time: datetime
+
+
+class ContestAdminProblem(BaseModel):
+    id: int
+    label: str
+    title: str
+
+
+class ContestAdminOut(ContestSummary):
+    description: str
+    is_published: bool
+    problems: list[ContestAdminProblem]
+
+
+class ContestAdminPage(BaseModel):
+    items: list[ContestAdminOut]
+    total: int
+
+
+class StandingsCell(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    wrong_tries: int
+    solved_minute: int | None
+    pending: int
+
+
+class StandingsRow(BaseModel):
+    rank: int
+    username: str
+    solved: int
+    penalty: int
+    cells: list[StandingsCell | None]  # one per problem; None if it wasn't tried
+
+
+class StandingsOut(BaseModel):
+    labels: list[str]
+    rows: list[StandingsRow]
+    is_final: bool

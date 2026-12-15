@@ -4,7 +4,16 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError
 
-from app.api import admin_problems, admin_test_cases, auth, health, problems, submissions
+from app.api import (
+    admin_contests,
+    admin_problems,
+    admin_test_cases,
+    auth,
+    contests,
+    health,
+    problems,
+    submissions,
+)
 from app.config import get_settings
 
 
@@ -21,8 +30,10 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(problems.router)
     app.include_router(submissions.router)
+    app.include_router(contests.router)
     app.include_router(admin_problems.router)
     app.include_router(admin_test_cases.router)
+    app.include_router(admin_contests.router)
     app.add_exception_handler(DataError, invalid_data)
     return app
 

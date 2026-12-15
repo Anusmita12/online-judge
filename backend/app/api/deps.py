@@ -13,6 +13,8 @@ from app.security import read_access_token
 
 # Reads the "Authorization: Bearer <token>" header; also adds the Authorize button in /docs.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+# The same, but a missing token is allowed.
+optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
 DbSession = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
@@ -34,6 +36,18 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_optional_user(
+    token: Annotated[str | None, Depends(optional_oauth2_scheme)],
+    db: DbSession,
+    settings: AppSettings,
+) -> User | None:
+    """For pages that anyone can open, but that show more to someone logged in."""
+    return get_current_user(token, db, settings) if token else None
+
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 
 
 def require_admin(user: CurrentUser) -> User:

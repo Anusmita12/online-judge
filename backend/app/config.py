@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     # No default on purpose: a guessable secret would let anyone forge an admin token.
     # `make setup` generates a random one into .env.
     jwt_secret: str = Field(min_length=32)
-    access_token_minutes: int = 60
+    # Long enough that nobody is logged out in the middle of a contest.
+    access_token_minutes: int = 12 * 60
 
     # How long a readiness check waits for Postgres/Redis before calling them down.
     dependency_timeout_seconds: float = 2.0

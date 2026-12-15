@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.api.deps import DbSession
 from app.models import Difficulty, Problem, TestCase
@@ -13,6 +14,25 @@ router = APIRouter(prefix="/problems", tags=["problems"])
 
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
+
+
+def problem_detail(db: Session, problem: Problem) -> dict[str, object]:
+    """What a solver may see of a problem, whether in practice or in a contest."""
+    # is_sample in the query: hidden tests are never even loaded here.
+    samples = db.scalars(
+        select(TestCase)
+        .where(TestCase.problem_id == problem.id, TestCase.is_sample)
+        .order_by(TestCase.id)
+    ).all()
+    return {
+        "slug": problem.slug,
+        "title": problem.title,
+        "difficulty": problem.difficulty,
+        "statement": problem.statement,
+        "time_limit_ms": problem.time_limit_ms,
+        "memory_limit_mb": problem.memory_limit_mb,
+        "samples": samples,
+    }
 
 
 @router.get("", response_model=ProblemPage)
@@ -42,18 +62,4 @@ def get_problem(slug: str, db: DbSession) -> dict[str, object]:
     if problem is None:
         # Drafts give the same 404 as problems that don't exist, so they aren't revealed.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
-    # is_sample in the query: hidden tests are never even loaded here.
-    samples = db.scalars(
-        select(TestCase)
-        .where(TestCase.problem_id == problem.id, TestCase.is_sample)
-        .order_by(TestCase.id)
-    ).all()
-    return {
-        "slug": problem.slug,
-        "title": problem.title,
-        "difficulty": problem.difficulty,
-        "statement": problem.statement,
-        "time_limit_ms": problem.time_limit_ms,
-        "memory_limit_mb": problem.memory_limit_mb,
-        "samples": samples,
-    }
+    return problem_detail(db, problem)

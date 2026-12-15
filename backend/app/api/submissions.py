@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.exceptions import RedisError
 from sqlalchemy import func, select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import CurrentUser, DbSession
 from app.api.problems import Limit, Offset
@@ -17,27 +17,11 @@ from app.schemas import SubmissionCreate, SubmissionDetail, SubmissionPage
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["submissions"])
 
+Queue = Annotated[JobQueue, Depends(get_queue)]
 
-# 202 Accepted: "we have it, but the work isn't done yet".
-@router.post(
-    "/problems/{slug}/submissions",
-    response_model=SubmissionDetail,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-def submit(
-    slug: str,
-    body: SubmissionCreate,
-    user: CurrentUser,
-    db: DbSession,
-    queue: Annotated[JobQueue, Depends(get_queue)],
-) -> Submission:
-    problem = db.scalar(select(Problem).where(Problem.slug == slug, Problem.is_published))
-    if problem is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
 
-    submission = Submission(
-        user_id=user.id, problem=problem, language=body.language, code=body.code
-    )
+def save_and_queue(db: Session, queue: JobQueue, submission: Submission) -> Submission:
+    """Shared by practice and contest submissions."""
     db.add(submission)
     # Commit before queueing: a fast worker could otherwise look for a row it can't see yet.
     db.commit()
@@ -54,6 +38,26 @@ def submit(
             "The judge is unavailable right now; please submit again shortly",
         ) from error
     return submission
+
+
+# 202 Accepted: "we have it, but the work isn't done yet".
+@router.post(
+    "/problems/{slug}/submissions",
+    response_model=SubmissionDetail,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def submit(
+    slug: str, body: SubmissionCreate, user: CurrentUser, db: DbSession, queue: Queue
+) -> Submission:
+    problem = db.scalar(select(Problem).where(Problem.slug == slug, Problem.is_published))
+    if problem is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Problem not found")
+
+    return save_and_queue(
+        db,
+        queue,
+        Submission(user_id=user.id, problem=problem, language=body.language, code=body.code),
+    )
 
 
 @router.get("/submissions", response_model=SubmissionPage)

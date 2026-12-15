@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { formatCountdown, formatLength, phaseAt, submissionProblemPath } from "./contest.ts";
 import { errorText } from "./errors.ts";
 import { describe, formatMemory, formatRuntime, pollDelayMs } from "./format.ts";
 import { isSameOrigin, safeNextPath, secondsUntilExpiry } from "./session.ts";
@@ -57,4 +58,27 @@ test("numbers are formatted, and missing ones get a dash", () => {
   assert.equal(formatMemory(null), "–");
   assert.equal(formatRuntime(0), "0 ms");
   assert.ok(pollDelayMs(0) < pollDelayMs(100));
+});
+
+test("contest phases include the start and exclude the end", () => {
+  const contest = { starts_at: "2030-01-01T12:00:00Z", ends_at: "2030-01-01T14:00:00Z" };
+  const start = Date.parse(contest.starts_at);
+  const end = Date.parse(contest.ends_at);
+  assert.deepEqual(
+    [start - 1, start, end - 1, end].map((now) => phaseAt(contest, now)),
+    ["upcoming", "running", "running", "ended"],
+  );
+  assert.equal(formatLength(contest), "2 h");
+});
+
+test("countdowns round up and show days", () => {
+  assert.equal(formatCountdown(93_784_000), "1d 02:03:04");
+  assert.equal(formatCountdown(1), "00:00:01");
+  assert.equal(formatCountdown(-5), "00:00:00");
+});
+
+test("a contest submission links to the problem inside its contest", () => {
+  const problem = { slug: "sum" };
+  assert.equal(submissionProblemPath({ contest_id: null, problem }), "/problems/sum");
+  assert.equal(submissionProblemPath({ contest_id: 4, problem }), "/contests/4/problems/sum");
 });

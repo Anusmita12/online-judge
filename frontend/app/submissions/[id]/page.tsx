@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { CopyButton } from "@/components/copy-button";
 import { LocalTime } from "@/components/local-time";
 import { ResultPanel } from "@/components/result-panel";
+import { submissionProblemPath } from "@/lib/contest";
 import { LANGUAGE_NAMES } from "@/lib/format";
 import { ApiError, apiGet, getUser } from "@/lib/server-api";
 import type { SubmissionDetail } from "@/lib/types";
@@ -28,7 +29,7 @@ export default async function SubmissionPage({ params }: PageProps<"/submissions
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-semibold">
-        <Link href={`/problems/${submission.problem.slug}`} className="hover:underline">
+        <Link href={submissionProblemPath(submission)} className="hover:underline">
           {submission.problem.title}
         </Link>
       </h1>

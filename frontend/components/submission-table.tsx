@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { submissionProblemPath } from "@/lib/contest";
 import { formatMemory, formatRuntime, LANGUAGE_NAMES } from "@/lib/format";
 import type { SubmissionSummary } from "@/lib/types";
 
@@ -32,7 +33,7 @@ export function SubmissionTable({ items, showProblem = true }: Props) {
               </td>
               {showProblem && (
                 <td>
-                  <Link href={`/problems/${s.problem.slug}`} className="hover:underline">
+                  <Link href={submissionProblemPath(s)} className="hover:underline">
                     {s.problem.title}
                   </Link>
                 </td>

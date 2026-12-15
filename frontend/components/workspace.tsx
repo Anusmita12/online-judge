@@ -38,7 +38,16 @@ function useDarkMode() {
 }
 
 /** Editor, submit button and live result. Browser only: loaded by workspace-loader.tsx. */
-export default function Workspace({ slug, loggedIn }: { slug: string; loggedIn: boolean }) {
+export type WorkspaceProps = {
+  slug: string;
+  loggedIn: boolean;
+  /** The page this is on, e.g. /problems/sum. The API uses the same address. */
+  path: string;
+  /** If set, submitting is off and this says why. */
+  closed?: string;
+};
+
+export default function Workspace({ slug, loggedIn, path, closed }: WorkspaceProps) {
   const router = useRouter();
   const dark = useDarkMode();
   const [language, setLanguage] = useState(loadLanguage);
@@ -49,7 +58,7 @@ export default function Workspace({ slug, loggedIn }: { slug: string; loggedIn: 
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submission, setSubmission] = useState<SubmissionDetail | null>(null);
-  const loginUrl = `/login?next=${encodeURIComponent(`/problems/${slug}`)}`;
+  const loginUrl = `/login?next=${encodeURIComponent(path)}`;
 
   // The history below the statement comes from the server: reload it after each verdict.
   const refreshHistory = useCallback(() => router.refresh(), [router]);
@@ -60,12 +69,12 @@ export default function Workspace({ slug, loggedIn }: { slug: string; loggedIn: 
   }
 
   async function submit() {
-    if (sending || !loggedIn || !editor.current) return;
+    if (sending || !loggedIn || closed || !editor.current) return;
     const code = editor.current.getValue();
     setSending(true);
     setError(null);
     try {
-      const response = await fetch(`/api/problems/${encodeURIComponent(slug)}/submissions`, {
+      const response = await fetch(`/api${path}/submissions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language, code }),
@@ -105,7 +114,9 @@ export default function Workspace({ slug, loggedIn }: { slug: string; loggedIn: 
             </option>
           ))}
         </select>
-        {loggedIn ? (
+        {closed ? (
+          <span className="text-sm text-muted">{closed}</span>
+        ) : loggedIn ? (
           <button
             onClick={submit}
             disabled={sending || !ready}

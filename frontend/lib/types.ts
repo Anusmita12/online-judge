@@ -31,6 +31,7 @@ export type ProblemDetail = ProblemSummary & {
 export type SubmissionSummary = {
   id: number;
   problem: ProblemSummary;
+  contest_id: number | null;
   language: Language;
   status: Status;
   verdict: Verdict | null;
@@ -46,3 +47,25 @@ export type SubmissionDetail = SubmissionSummary & {
 };
 
 export type Page<T> = { items: T[]; total: number };
+
+export type ContestSummary = { id: number; title: string; starts_at: string; ends_at: string };
+
+export type ContestDetail = ContestSummary & {
+  description: string;
+  joined: boolean;
+  participants: number;
+  problems: (ProblemSummary & { label: string })[] | null;
+  server_time: string;
+};
+
+export type Standings = {
+  labels: string[];
+  rows: {
+    rank: number;
+    username: string;
+    solved: number;
+    penalty: number;
+    cells: ({ wrong_tries: number; solved_minute: number | null; pending: number } | null)[];
+  }[];
+  is_final: boolean;
+};

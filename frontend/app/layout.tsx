@@ -39,6 +39,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/problems" className="text-muted hover:text-ink">
               Problems
             </Link>
+            <Link href="/contests" className="text-muted hover:text-ink">
+              Contests
+            </Link>
             {user && (
               <Link href="/submissions" className="text-muted hover:text-ink">
                 My submissions

@@ -8,6 +8,18 @@ Browser → Next.js → FastAPI → Postgres
                        └→ Redis queue → workers → Docker sandbox → verdict → Postgres
 ```
 
+## Features
+
+- **Judging** in Python, C++ and Java with six verdicts, in locked-down Docker containers:
+  no network, read-only files, and limits on CPU, time, memory and processes
+- **Live verdicts** in the browser, with a Monaco editor and saved drafts
+- **Contests** with a timed window, hidden problems and a live ICPC-style leaderboard
+- **Admin panel** for problems, sample and hidden tests, and contests
+- **Recovery:** if a worker dies while judging, its submission is judged by another one
+
+> The sandbox is meant for local use and people you know. Containers share one kernel, so a
+> public site would need a stronger wall, such as gVisor or Firecracker.
+
 ## Prerequisites (macOS)
 
 | Tool | Install |
@@ -46,9 +58,8 @@ To make yourself an admin, sign up first, then:
 make make-admin EMAIL=you@example.com
 ```
 
-To run a contest, create it as an admin at http://localhost:8000/docs: `POST
-/admin/contests`, then `PUT /admin/contests/{id}/problems`, then `PATCH` it with
-`{"is_published": true}`.
+Log in again and an **Admin** link appears. From there you can add problems, their test
+cases, and contests.
 
 To judge more submissions in parallel, run `make worker` in extra terminals.
 

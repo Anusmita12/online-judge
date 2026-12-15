@@ -13,8 +13,8 @@ designed that way, how it works, and how to check it.
 | 6 | Worker and sandbox judging | Done |
 | 7 | Frontend | Done |
 | 8 | Contests and leaderboard | Done |
-| 9 | Admin panel | Next |
-| 10 | Hardening | |
+| 9 | Admin panel | Done |
+| 10 | Hardening | Done |
 
 ## The system in one picture
 
@@ -795,7 +795,6 @@ The price is work on each request. Measured with 1,000 people and 20,000 submiss
 
 ### Known limits
 
-- Contests are created through the API docs page for now. Forms come in step 9.
 - With hundreds of people watching, the leaderboard should be cached for a few seconds, so
   it is worked out once instead of once per viewer.
 - A late joiner's penalty still counts from the contest start.
@@ -819,3 +818,157 @@ The price is work on each request. Measured with 1,000 people and 20,000 submiss
   from the server's clock. The page only shows what the API allowed.
 - *What if a submission arrives in the last second?* Its arrival time counts, not when the
   judge gets to it.
+
+---
+
+## Step 9: Admin panel
+
+**Goal:** admins manage problems, test cases and contests from the website, without the API
+docs page.
+
+### New concept: defence in depth
+
+The admin pages return "not found" to everyone else, and the menu link is hidden. That is
+only for convenience: anyone can call an API directly, so FastAPI checks every request
+again. A hidden button is not security. Two layers mean one mistake isn't enough.
+
+### Pages
+
+| Address | What |
+|---------|------|
+| `/admin/problems` | All problems, including drafts, with search |
+| `/admin/problems/new`, `/admin/problems/[id]` | Edit, preview, publish, delete, and manage tests |
+| `/admin/contests` | All contests |
+| `/admin/contests/new`, `/admin/contests/[id]` | Times, description, problem order, publish |
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| Hand-written forms on our own API | The API's rules always apply, such as "no publishing without tests" | A generated admin such as SQLAdmin: quicker, but it writes straight to the tables |
+| Every page checks the role, not only the layout | Next.js doesn't run a layout again when moving between its pages | One check in the layout, which can be stale |
+| Deleting takes two clicks | One slip can't delete a problem | A browser pop-up |
+| Big tests are loaded from a file | Pasting a megabyte is painful | Text boxes only |
+| Dates are shown in the admin's time zone and sent as exact moments | "18:00" alone is ambiguous | Making admins think in UTC |
+
+### Files
+
+- `frontend/lib/get-admin.ts`: loads admin data, and turns everyone else away.
+- `frontend/lib/client-api.ts`: `send()`, which gives back either data or a readable error.
+- `frontend/components/admin/`: the forms. `contest-form.tsx` converts the dates.
+
+### Problems hit
+
+- **Saving a contest's problems failed with 405.** The step 7 forwarder passed on GET, POST,
+  PATCH and DELETE, but not PUT, which nothing had needed before. The API's tests couldn't
+  catch it, because the fault was between the two. Only using the real page showed it.
+
+### How it was checked
+
+- In the browser: create a problem, be refused when publishing without tests, add a test,
+  publish, be refused when deleting the last test; then the same for a contest, including an
+  end before its start. 18:00 in India was stored as 12:30 UTC.
+- Guests and normal users get 404 on every admin page, and 403 from the API.
+- Unit test for the date conversion in three time zones.
+
+### Interview questions
+
+- *Is hiding the admin link enough?* No. The server must check every request, because the
+  browser is under the user's control.
+
+---
+
+## Step 10: Hardening
+
+**Goal:** stay up when someone sends too much, and lose nothing when a part fails.
+
+### Limits
+
+| What | Limit | Why |
+|------|-------|-----|
+| Submissions | 10 per minute per user | Judging is the most expensive thing a user can ask for |
+| Logins | 10 per minute per account name | Slows down password guessing |
+| Request size | 512 KB, or 16 MB for admins | A huge request can't fill the server's memory |
+
+The counters live in Redis, so several API processes share them. If Redis is down, logging
+in still works without the limit (better than locking everyone out), but submitting doesn't,
+since there is no queue anyway.
+
+### New concept: heartbeats
+
+How can you tell that a worker has died? A fixed timeout is a poor answer, because judging
+takes from one second to many minutes. Instead, a working worker renews a note in Redis
+every 5 seconds, and the note expires after 20. No note means nobody is working on it.
+
+### What happens when something fails
+
+| Failure | What happens |
+|---------|--------------|
+| Worker dies while judging | The heartbeat expires; another worker queues the job again |
+| API dies after saving, before queueing | The sweeper finds it in Postgres and queues it |
+| Redis loses its data | The same: Postgres knows what is unfinished |
+| Redis or Postgres restarts | Workers keep trying and carry on |
+| Docker stops | The worker waits for it, and tries the job again |
+| A submission kills every worker | After 3 tries it becomes `internal_error` |
+| Two workers judge the same submission | The first verdict stays |
+
+The **sweeper** runs inside every worker, and a lock in Redis lets one of them do it every 15
+seconds. The guiding rule: queueing a job once too often is harmless, because workers skip
+finished ones. Losing a job is not.
+
+### Decisions
+
+| Decision | Why | Alternative |
+|----------|-----|-------------|
+| Heartbeat | Works for short and long jobs alike | A fixed timeout: too short interrupts honest jobs, too long makes people wait |
+| Tries are counted before judging starts | A worker that dies can't count afterwards | Counting failures |
+| Fixed-window rate limit | Two Redis commands; up to double at the turn of a minute is fine here | Sliding window: exact, but more memory and code |
+| Moving a job back is one Lua script | Redis runs it as a single step, so the job can't vanish halfway | Two commands, with a gap between them |
+| The sweeper lives in the workers | No extra process to run and watch | A separate scheduler |
+
+### Files
+
+- `app/rate_limit.py`: `RateLimiter.check()` counts, and answers 429 with `Retry-After`.
+- `app/body_limit.py`: counts the bytes that really arrive, since the declared size can lie.
+- `app/recovery.py`: `sweep()` finds lost submissions; `Heartbeat` shows that work goes on.
+- `app/job_queue.py`: new operations: `beat`, `put_back`, `abandoned`, `may_sweep`.
+- `app/worker.py`: retries, the limit of 3 tries, and surviving lost connections.
+- `migrations/versions/0007_count_judging_attempts.py`: adds `attempts`.
+- `frontend/next.config.ts`: security headers.
+
+### Known limits
+
+- A dead worker's submission waits about 40 seconds before it is judged again.
+- Sign-ups aren't rate limited. That needs the visitor's address, which the API doesn't see
+  behind Next.js. A public site would do it in the reverse proxy.
+- Someone who knows your username can use up your 10 login tries for that minute.
+- A killed worker leaves its container behind until the container's own time limit ends it.
+
+### How it was checked
+
+- Automated tests for each limit and each kind of recovery.
+- On the running system, a worker was killed with `kill -9` while judging: its submission was
+  accepted 43 seconds later, on the second try.
+- Redis and then Postgres were restarted while submissions were being judged: all 18 got
+  the right verdict, and the worker kept running.
+- A submission saved without ever being queued was found and judged.
+- A worker that couldn't reach Docker waited, and a healthy one finished the job.
+
+### Interview questions
+
+- *What happens if a worker crashes halfway?* Its heartbeat stops, the sweeper puts the job
+  back, and another worker judges it. If that keeps happening, it stops after 3 tries.
+- *Couldn't a job be judged twice?* Yes, and that's fine: judging changes nothing else, and
+  the first verdict stays. This is at-least-once delivery with an idempotent worker.
+- *Why not exactly-once?* A worker can always die between finishing the work and saying so.
+  Nobody can tell that apart from not finishing, so you either risk repeating or losing it.
+
+---
+
+## What I would do next
+
+1. **A stronger sandbox** (gVisor or Firecracker) and separate judging machines, before any
+   stranger could submit.
+2. **A short cache for the leaderboard**, for contests with hundreds of viewers.
+3. **Browser tests in CI.** Two of the bugs above appeared only in a real browser.
+4. **Custom checkers**, for problems with more than one right answer.

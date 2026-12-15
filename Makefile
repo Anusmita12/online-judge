@@ -1,5 +1,5 @@
 # One-command local dev. Run `make help` to see targets.
-.PHONY: help setup dev infra infra-down migrate images api worker web test test-web make-admin seed
+.PHONY: help setup dev infra infra-down migrate images api worker web test test-web make-admin seed bench
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -47,3 +47,6 @@ make-admin: ## Promote an existing user: make make-admin EMAIL=you@example.com
 
 seed: infra migrate ## Add ten starter problems (skips the ones already there)
 	cd backend && uv run python -m app.cli seed
+
+bench: infra images ## Measure judging speed with 1, 2 and 4 workers
+	cd backend && uv run python -m bench.throughput
